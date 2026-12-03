@@ -8,7 +8,7 @@
 
 | 运行模式 | 结论 | 证据 |
 |---|---|---|
-| Root / LSPosed | 已通过 | Salt 12.3.0-alpha03 真机播放、锁屏歌词、车载 metadata 与方括号逐字 LRC；12.7.0-beta01（Provider 1.1.4）真机锁屏歌词与切歌更新由用户确认 |
+| Root / LSPosed | 已通过 | Salt 12.3.0-alpha03 真机播放、锁屏歌词、车载 metadata 与方括号逐字 LRC；12.7.0-beta01（Provider 1.1.4）真机锁屏歌词与切歌更新由用户确认；12.8.0（Provider 1.1.5）真机每首有词由用户确认，车载/蓝牙歌词未测 |
 | Bridge legacy hook | 已删除 | Root/LSPosed 等价与冲突评审由用户确认完成 |
 
 Salt 的 Root 实现是后续播放器适配的正向模板。4.0 全系列不适配 NPatch：历史失败链只在
@@ -59,6 +59,15 @@ Salt 同时搜索历史包根：
 androidx.obf
 androidx.media3
 ```
+
+### 12.8.0 的发布类候选歧义
+
+“同时持有 `Song` 与歌词结果字段”在 12.8.0 命中两个类：发布协程 `do2` 与 Flow combine
+判断函数 `zg3`；旧规则要求唯一，因此发现失败、Hook 未安装（由原始 DEX 与代码推得，未取得
+设备失败日志）。JADX 的 `/* synthetic */` 字段容易被文本检索漏掉，候选数须按 DEX 计数。
+
+多候选时再要求：存在 `int` 字段（协程状态），且单 `Object` 参数方法调用 `Song.getId()`。
+`do2` 两项都满足，`zg3` 都不满足；仍不唯一则继续报错，不猜。单候选行为不变。
 
 ### 禁止直接照抄类名
 
@@ -266,6 +275,7 @@ scope/adapter。构建成功、APK 可安装和单条 Hook 日志均不构成删
 - Salt 12.7.0-beta01：APK SHA-256 `958d45cf5befb13f2c52e9540739f6b50a55546ceb5ab826b2ff8b8287185b4a`，反编译
   `PlayerSource/SaltPlayer/12.7.0-beta01-decompiled`；真机日志 `generation=3`
   `NATIVE_LYRIC_INFO_COMMITTED` / `SALT_FINAL_PUBLISHED`（§5.1）
+- Salt 12.8.0：APK SHA-256 `92df1b616c12231cdfe1172439c39fba75368245b0fa73e5a81bd176433337ba`，反编译 `PlayerSource/SaltPlayer/12.8.0-decompiled`
 - Phase 2 报告：`docs/4.0/PHASE-2-SALT-MIGRATION-REPORT.md`
 - 当前 Root APK：`build/all-apks/debug/player-salt-<version>-debug.apk`
 - 调试开关失败对照：`feelback/LSPosed_20260825_173746.zip`（Cone 旧包 `reason=disabled`）
