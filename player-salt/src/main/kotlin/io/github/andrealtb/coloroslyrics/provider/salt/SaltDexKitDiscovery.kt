@@ -105,8 +105,41 @@ object SaltDexKitDiscovery {
                         )
                 )
         )
-        return requireSingleClass("final lyric publisher class", classes)
+        if (classes.size <= 1) return requireSingleClass("final lyric publisher class", classes)
+        val selected = selectPublisher(classes.map(::publisherTraits))
+        return classes.single { it.name == selected }
     }
+
+    private fun publisherTraits(candidate: ClassData): PublisherTraits {
+        val bodies = candidate.methods.filter { it.paramTypeNames == listOf("java.lang.Object") }
+        return PublisherTraits(
+            className = candidate.name,
+            hasStateLabel = candidate.fields.any { it.typeName == "int" },
+            readsSongId = bodies.any { body ->
+                body.invokes.any {
+                    it.className == SaltPlayerConstants.SALT_SONG_CLASS && it.name == "getId"
+                }
+            }
+        )
+    }
+
+    internal data class PublisherTraits(
+        val className: String,
+        val hasStateLabel: Boolean,
+        val readsSongId: Boolean
+    )
+
+    /**
+     * Salt 12.8.0 also keeps a Song and a lyric result in a Flow combine predicate. Only the
+     * publisher is a suspending state machine that compares Song ids before publishing.
+     * Anything still ambiguous fails instead of hooking a guessed class.
+     */
+    internal fun selectPublisher(candidates: List<PublisherTraits>): String =
+        requireSingleClassForTesting(
+            "final lyric publisher class",
+            candidates.filter { it.hasStateLabel && it.readsSongId }.map { it.className }
+                .ifEmpty { candidates.map { it.className } }
+        )
 
     private fun requireSingleClass(description: String, classes: ClassDataList): ClassData {
         if (classes.size == 1) return classes[0]

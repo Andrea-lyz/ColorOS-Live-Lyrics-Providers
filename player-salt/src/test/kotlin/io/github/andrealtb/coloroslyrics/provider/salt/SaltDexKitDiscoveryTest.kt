@@ -63,4 +63,25 @@ class SaltDexKitDiscoveryTest {
         )
         assertTrue(result.contains("androidx.media3.ac1"))
     }
+
+    @Test
+    fun salt128CombinePredicateIsNotThePublisher() {
+        val predicate = SaltDexKitDiscovery.PublisherTraits("androidx.media3.zg3", false, false)
+        val publisher = SaltDexKitDiscovery.PublisherTraits("androidx.media3.do2", true, true)
+
+        assertEquals(
+            "androidx.media3.do2",
+            SaltDexKitDiscovery.selectPublisher(listOf(predicate, publisher))
+        )
+        assertFailsWith<IllegalStateException> {
+            SaltDexKitDiscovery.selectPublisher(
+                listOf(publisher, publisher.copy(className = "androidx.media3.other"))
+            )
+        }
+        assertFailsWith<IllegalStateException> {
+            SaltDexKitDiscovery.selectPublisher(
+                listOf(predicate, predicate.copy(className = "androidx.media3.other"))
+            )
+        }
+    }
 }
