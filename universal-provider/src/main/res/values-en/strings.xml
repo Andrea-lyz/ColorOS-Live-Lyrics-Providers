@@ -62,6 +62,8 @@
     <string name="toast_no_lyric">Confirmed no lyrics. Lockscreen will keep the large cover.</string>
     <string name="toast_lyric_bound">Lyrics bound.</string>
     <string name="toast_lyric_failed">Failed to fetch lyrics</string>
+    <string name="restore_auto_lyric">Restore automatic</string>
+    <string name="toast_restore_auto_lyric">Cleared the manual choice for this track; fetching lyrics automatically again</string>
     <string name="settings_title">Settings</string>
     <string name="about_project">About</string>
     <string name="section_source_priority">Lyric source priority</string>

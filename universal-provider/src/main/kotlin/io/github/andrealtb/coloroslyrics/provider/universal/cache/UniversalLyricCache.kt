@@ -47,6 +47,18 @@ object UniversalLyricCache {
         writeRoot(file, root)
     }
 
+    /** Drops one track under every key version; returns true when an entry was removed. */
+    @Synchronized
+    fun remove(title: String, artist: String, file: File = File(SYSTEM_PATH)): Boolean {
+        val root = readRoot(file) ?: return false
+        val keys = aliasKeys(title, artist).filter(root::has)
+        if (keys.isEmpty()) return false
+        statsSnapshot = null
+        keys.forEach(root::remove)
+        writeRoot(file, root)
+        return true
+    }
+
     @Synchronized
     fun clear(file: File = File(SYSTEM_PATH)): Stats {
         val previous = stats(file)
@@ -111,6 +123,13 @@ object UniversalLyricCache {
         context.getSharedPreferences("universal_manual_bindings", Context.MODE_PRIVATE)
             .edit()
             .putString("${normalize(title)}|${normalize(artist)}", lyricInfoJson)
+            .apply()
+    }
+
+    fun removeManualBinding(context: Context, title: String, artist: String) {
+        context.getSharedPreferences("universal_manual_bindings", Context.MODE_PRIVATE)
+            .edit()
+            .remove("${normalize(title)}|${normalize(artist)}")
             .apply()
     }
 

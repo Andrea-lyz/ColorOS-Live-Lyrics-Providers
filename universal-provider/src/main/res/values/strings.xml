@@ -62,6 +62,8 @@
     <string name="toast_no_lyric">已确认无词，锁屏将保持大封面</string>
     <string name="toast_lyric_bound">已成功绑定歌词！</string>
     <string name="toast_lyric_failed">歌词拉取失败</string>
+    <string name="restore_auto_lyric">恢复自动获取</string>
+    <string name="toast_restore_auto_lyric">已清除这首歌的手动设置，正在重新自动获取</string>
     <string name="settings_title">设置</string>
     <string name="about_project">关于项目</string>
     <string name="section_source_priority">歌词源优先级</string>
