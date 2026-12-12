@@ -348,7 +348,7 @@ class AppleMusicLyricSource(private val client: OkHttpClient) : LyricsSource {
         }
     }
 
-    private fun parseLyricApi(root: JSONObject): List<TimedLine> {
+    internal fun parseLyricApi(root: JSONObject): List<TimedLine> {
         val fromContent = parseContent(root.optJSONArray("content"))
         if (fromContent.isNotEmpty()) return fromContent
         val elrc = root.optString("elrc").ifBlank { root.optString("elrcMultiPerson") }
@@ -373,8 +373,12 @@ class AppleMusicLyricSource(private val client: OkHttpClient) : LyricsSource {
                     if (text.isBlank()) continue
                     val wordStart = word.optLong("timestamp").takeIf { it > 0L } ?: start
                     val wordEnd = word.optLong("endtime").takeIf { it > wordStart } ?: end
-                    words += TimedWord(wordStart, wordEnd, text)
+                    // part=false ends a word and a space follows it; part=true is a syllable that
+                    // joins the next piece. CJK runs are part=true up to a space or the line end.
+                    val endsWord = word.has("part") && !word.optBoolean("part") && !text.last().isWhitespace()
+                    words += TimedWord(wordStart, wordEnd, if (endsWord) "$text " else text)
                 }
+                words.lastOrNull()?.let { last -> words[words.lastIndex] = last.copy(text = last.text.trimEnd()) }
             }
             if (words.isEmpty()) {
                 val plain = line.optString("plain").ifBlank { if (textArray == null) line.optString("text") else "" }
