@@ -4,6 +4,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object QqSearchResponseParser {
+    /** The request-level `code` of a musicu answer (`req_0` / `req`), else the top-level one. */
+    fun requestCode(root: JSONObject): Int? {
+        for (key in arrayOf("req_0", "req")) {
+            val request = root.optJSONObject(key) ?: continue
+            if (request.has("code")) return request.optInt("code")
+        }
+        return if (root.has("code")) root.optInt("code") else null
+    }
+
     fun songArray(root: JSONObject): JSONArray {
         val bodies = listOfNotNull(
             root.optJSONObject("req_0")?.optJSONObject("data")?.optJSONObject("body"),
