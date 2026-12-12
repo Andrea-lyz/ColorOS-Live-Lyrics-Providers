@@ -785,7 +785,7 @@ class UniversalModuleEntry : XposedModule() {
                             }
                             UniversalSnapshotStore.ACTION_SET_SONG_OFFSET -> {
                                 val pkg = intent.getStringExtra(UniversalSnapshotStore.EXTRA_OWNER_PACKAGE) ?: return
-                                val trackKey = intent.getStringExtra("extra_track_key")?.takeIf { it.isNotBlank() } ?: return
+                                val trackKey = intent.getStringExtra(UniversalSnapshotStore.EXTRA_TRACK_KEY)?.takeIf { it.isNotBlank() } ?: return
                                 val version = intent.getStringExtra(UniversalSnapshotStore.EXTRA_LYRIC_VERSION)
                                     ?.takeIf { it.isNotBlank() } ?: return
                                 songOffsets.set(pkg, trackKey, version, intent.getIntExtra(UniversalSnapshotStore.EXTRA_OFFSET_MS, 0))
@@ -1592,14 +1592,16 @@ class UniversalModuleEntry : XposedModule() {
 
     /**
      * Undoes a manual choice for one track (#30): drops its manual binding (a chosen lyric or a
-     * confirmed "no lyric") and its cached lyric, which a manual choice also writes. When the track
-     * is playing, its published lyric is withdrawn and fetched again automatically.
+     * confirmed "no lyric"), its cached lyric, which a manual choice also writes, and its per-song
+     * fine-tunes (#31). When the track is playing, its published lyric is withdrawn and fetched
+     * again automatically.
      */
     private fun restoreAutomaticLyric(ownerPackage: String, trackKey: String, generation: Long) {
         val title = trackKey.substringBefore('|')
         val artist = trackKey.substringAfter('|', "")
         val hadBinding = UniversalManualBindings.remove(trackKey)
         val hadCache = UniversalLyricCache.remove(title, artist)
+        val songTunes = songOffsets.removeTrack(trackKey)
         val session = repository.snapshot().sessions.find { it.descriptor.ownerPackage == ownerPackage }
         val descriptor = session?.descriptor
         val cacheKey = descriptor?.let { "$ownerPackage|${it.trackGeneration}" }
@@ -1620,7 +1622,7 @@ class UniversalModuleEntry : XposedModule() {
                 descriptor.trackGeneration
             )
         }
-        UniversalDiagnostics.autoLyricRestored(ownerPackage, hadBinding, hadCache, playing)
+        UniversalDiagnostics.autoLyricRestored(ownerPackage, hadBinding, hadCache, songTunes, playing)
     }
 
     /** Removes this module's lyricInfo from the player's current metadata; a player's own is kept. */

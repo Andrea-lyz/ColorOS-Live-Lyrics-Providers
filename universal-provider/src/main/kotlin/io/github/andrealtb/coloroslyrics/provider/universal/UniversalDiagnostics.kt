@@ -131,13 +131,13 @@ internal object UniversalDiagnostics {
        )
    }
 
-   fun autoLyricRestored(ownerPackage: String, hadBinding: Boolean, hadCache: Boolean, refetch: Boolean) {
+   fun autoLyricRestored(ownerPackage: String, hadBinding: Boolean, hadCache: Boolean, songTunes: Int, refetch: Boolean) {
        StructuredDiagnostics.logInfo(
            DiagnosticEvent(
                component = COMPONENT,
                area = "lyrics",
                event = "AUTO_LYRIC_RESTORED",
-               reason = "package=$ownerPackage hadBinding=$hadBinding hadCache=$hadCache refetch=$refetch"
+               reason = "package=$ownerPackage hadBinding=$hadBinding hadCache=$hadCache songTunes=$songTunes refetch=$refetch"
            )
        )
    }

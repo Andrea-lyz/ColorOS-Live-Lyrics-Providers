@@ -528,7 +528,7 @@ fun SearchScreen(
                 context.sendBroadcast(Intent(UniversalSnapshotStore.ACTION_SET_SONG_OFFSET).apply {
                     setPackage("android")
                     putExtra(UniversalSnapshotStore.EXTRA_OWNER_PACKAGE, currentPkg)
-                    putExtra("extra_track_key", UniversalSongOffsets.trackKey(currentTitle, currentArtist))
+                    putExtra(UniversalSnapshotStore.EXTRA_TRACK_KEY, UniversalSongOffsets.trackKey(currentTitle, currentArtist))
                     putExtra(UniversalSnapshotStore.EXTRA_LYRIC_VERSION, lyricVersion)
                     putExtra(UniversalSnapshotStore.EXTRA_OFFSET_MS, UniversalSongOffsets.normalize(value))
                     addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
