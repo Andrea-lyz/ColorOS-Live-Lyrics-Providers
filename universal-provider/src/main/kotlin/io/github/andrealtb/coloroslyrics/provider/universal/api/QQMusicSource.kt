@@ -12,6 +12,8 @@ import io.github.andrealtb.coloroslyrics.provider.parser.qrc.decrypt.QrcDecrypte
 import io.github.andrealtb.coloroslyrics.provider.universal.UniversalDiagnostics
 import org.json.JSONArray
 import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class QQMusicSource(private val client: OkHttpClient) : LyricsSource {
     override val name: String = "qq"
@@ -25,7 +27,20 @@ class QQMusicSource(private val client: OkHttpClient) : LyricsSource {
         const val MUSICU_URL = "https://u.y.qq.com/cgi-bin/musicu.fcg"
         const val MUSICU_DESKTOP_URL = "https://shu6.y.qq.com/cgi-bin/musicu.fcg"
         const val WEB_SEARCH_URL = "https://c.y.qq.com/soso/fcgi-bin/search_for_qq_cp"
+        /** A healthy search endpoint answers within about a second; a slower one gets company. */
+        const val SEARCH_HEDGE_DELAY_MS = 1_200L
+        /** One keyword never waits longer than this; the next keyword or source is tried instead. */
+        const val SEARCH_KEYWORD_DEADLINE_MS = 6_000L
+        /** Bounds the search calls left running after their keyword moved on. */
+        const val SEARCH_CALL_TIMEOUT_MS = 8_000L
+        val searchExecutor = Executors.newCachedThreadPool { runnable ->
+            Thread(runnable, "UniversalQqSearch").apply { isDaemon = true }
+        }
     }
+
+    private val searchClient: OkHttpClient =
+        client.newBuilder().callTimeout(SEARCH_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
+    private val hedgedSearch = HedgedSearch(searchExecutor, SEARCH_HEDGE_DELAY_MS, SEARCH_KEYWORD_DEADLINE_MS)
 
     override fun fetchLyrics(query: TrackQuery): LyricResult? {
         val ranked = search(query)
@@ -109,39 +124,58 @@ class QQMusicSource(private val client: OkHttpClient) : LyricsSource {
     }
 
     /**
-     * QQ Music answers from several endpoints and only some of them survive every network path.
-     * Each attempt is isolated, so a timeout on one payload still lets the next one run; before
-     * this a single exception aborted the search and the combined list silently lost QQ rows.
-     * `u.y.qq.com` returns empty results (code 2001) in some regions outside the mainland; the
-     * `shu6` desktop host and the web search still answer there (Lyrico QQ plugin).
+     * QQ Music answers from several endpoints and which of them work depends on the network and
+     * the hour. In 2026-12 every musicu endpoint (`u.y`, `shu6`) intermittently answered code
+     * 2001 with no songs (risk control), the Lite method almost always did, and on mobile data
+     * the web search and `shu6` hung or failed for 5-12 s while on Wi-Fi the web search was the
+     * steadiest. Walking them one by one cost up to about 20 s per keyword, so they are asked as
+     * a hedged race: distinct hosts first, the first answer with songs wins, and a keyword never
+     * waits longer than [SEARCH_KEYWORD_DEADLINE_MS].
      */
     private fun searchSongs(generation: Long, keyword: String, mode: String): JSONArray? {
-        val strategies = listOf<Pair<String, () -> JSONArray?>>(
-            "desktop" to { searchSongsDesktop(generation, keyword, mode, MUSICU_URL) },
-            "lite-post" to { searchSongsLitePost(generation, keyword, mode) },
-            "desktop-shu6" to { searchSongsDesktop(generation, keyword, mode, MUSICU_DESKTOP_URL) },
-            "lite-get" to { searchSongsLiteGet(generation, keyword, mode) },
-            "web" to { searchSongsWeb(generation, keyword, mode) }
+        val attempts = listOf(
+            HedgedSearch.Attempt("desktop") { searchSongsDesktop(generation, keyword, mode, MUSICU_URL) },
+            HedgedSearch.Attempt("web") { searchSongsWeb(generation, keyword, mode) },
+            HedgedSearch.Attempt("desktop-shu6") { searchSongsDesktop(generation, keyword, mode, MUSICU_DESKTOP_URL) },
+            HedgedSearch.Attempt("lite-post") { searchSongsLitePost(generation, keyword, mode) },
+            HedgedSearch.Attempt("lite-get") { searchSongsLiteGet(generation, keyword, mode) }
         )
-        for ((label, call) in strategies) {
-            val songs = runCatching { call() }.getOrNull()
-            if (songs != null && songs.length() > 0) {
-                if (label != "desktop") {
-                    UniversalDiagnostics.networkCall(
-                        source = name,
-                        op = "search-" + mode + "-fallback",
-                        generation = generation,
-                        httpCode = 200,
-                        durationMs = 0L,
-                        bodyChars = 0,
-                        parseOk = true,
-                        extra = "strategy=" + label + " songs=" + songs.length()
-                    )
-                }
-                return songs
-            }
+        val result = hedgedSearch.run(attempts) { it.length() > 0 }
+        result.outcomes.forEach { outcome ->
+            val error = outcome.error ?: return@forEach
+            UniversalDiagnostics.networkCall(
+                source = name,
+                op = "search-" + mode + "-" + outcome.label,
+                generation = generation,
+                httpCode = 0,
+                durationMs = outcome.elapsedMs,
+                bodyChars = 0,
+                parseOk = false,
+                extra = "error=" + error.javaClass.simpleName
+            )
         }
-        UniversalDiagnostics.sourceEmpty(name, generation, 0L, "searchExhausted keywordMode=" + mode)
+        val winner = result.winner
+        if (winner?.value != null) {
+            if (winner.label != "desktop") {
+                UniversalDiagnostics.networkCall(
+                    source = name,
+                    op = "search-" + mode + "-fallback",
+                    generation = generation,
+                    httpCode = 200,
+                    durationMs = winner.elapsedMs,
+                    bodyChars = 0,
+                    parseOk = true,
+                    extra = "strategy=" + winner.label + " songs=" + winner.value.length()
+                )
+            }
+            return winner.value
+        }
+        val reason = if (result.timedOut) {
+            "searchDeadline keywordMode=" + mode + " pending=" + result.unanswered.joinToString(",")
+        } else {
+            "searchExhausted keywordMode=" + mode
+        }
+        UniversalDiagnostics.sourceEmpty(name, generation, 0L, reason)
         return null
     }
 
@@ -162,7 +196,7 @@ class QQMusicSource(private val client: OkHttpClient) : LyricsSource {
             })
         }
         val op = if (url == MUSICU_URL) "search-desktop-" else "search-shu6-"
-        val json = postJson(generation, op + mode, payload, url) ?: return null
+        val json = postJson(generation, op + mode, payload, url, searchClient) ?: return null
         return QqSearchResponseParser.songArray(json)
     }
 
@@ -182,7 +216,7 @@ class QQMusicSource(private val client: OkHttpClient) : LyricsSource {
             .addHeader("Referer", "https://y.qq.com/")
             .build()
         val started = System.currentTimeMillis()
-        client.newCall(request).execute().use { response ->
+        searchClient.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IOException("qq web http=" + response.code)
             val songs = if (body.isBlank()) JSONArray() else QqSearchResponseParser.webSongArray(JSONObject(body))
@@ -220,7 +254,7 @@ class QQMusicSource(private val client: OkHttpClient) : LyricsSource {
                 })
             })
         }
-        val json = postJson(generation, "search-lite-" + mode, payload) ?: return null
+        val json = postJson(generation, "search-lite-" + mode, payload, httpClient = searchClient) ?: return null
         return QqSearchResponseParser.songArray(json)
     }
 
@@ -250,7 +284,7 @@ class QQMusicSource(private val client: OkHttpClient) : LyricsSource {
             .addHeader("Referer", "https://y.qq.com/")
             .build()
         val started = System.currentTimeMillis()
-        client.newCall(request).execute().use { response ->
+        searchClient.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IOException("qq lite http=" + response.code)
             val json = if (body.isBlank()) JSONObject() else JSONObject(body)
@@ -359,7 +393,8 @@ class QQMusicSource(private val client: OkHttpClient) : LyricsSource {
         generation: Long,
         op: String,
         payload: JSONObject,
-        url: String = MUSICU_URL
+        url: String = MUSICU_URL,
+        httpClient: OkHttpClient = client
     ): JSONObject? {
         val mediaType = "application/json; charset=utf-8".toMediaType()
         val request = Request.Builder()
@@ -371,8 +406,11 @@ class QQMusicSource(private val client: OkHttpClient) : LyricsSource {
             .addHeader("Accept", "application/json, text/plain, */*")
             .build()
         val started = System.currentTimeMillis()
-        client.newCall(request).execute().use { response ->
+        httpClient.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
+            val json = if (response.isSuccessful && body.isNotBlank()) runCatching { JSONObject(body) }.getOrNull() else null
+            // code 2001 is QQ's risk-control answer: HTTP 200 with no songs.
+            val qqCode = json?.let(QqSearchResponseParser::requestCode)
             UniversalDiagnostics.networkCall(
                 source = name,
                 op = op,
@@ -380,13 +418,14 @@ class QQMusicSource(private val client: OkHttpClient) : LyricsSource {
                 httpCode = response.code,
                 durationMs = System.currentTimeMillis() - started,
                 bodyChars = body.length,
-                parseOk = response.isSuccessful && body.isNotBlank()
+                parseOk = json != null,
+                extra = if (qqCode != null) "qqCode=$qqCode" else ""
             )
             if (!response.isSuccessful) {
                 throw IOException("qq " + op + " http=" + response.code)
             }
             if (body.isBlank()) return null
-            return JSONObject(body)
+            return json ?: JSONObject(body)
         }
     }
 
