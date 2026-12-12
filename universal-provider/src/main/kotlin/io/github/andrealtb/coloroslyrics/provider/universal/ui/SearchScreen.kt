@@ -328,7 +328,28 @@ fun SearchScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(state.statusText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                state.statusText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            // Undoes a manual choice, including a confirmed "no lyric", for the playing track (#30).
+            TextButton(enabled = currentTitle.isNotBlank(), onClick = {
+                UniversalLyricCache.removeManualBinding(context, currentTitle, currentArtist)
+                val intent = Intent(UniversalSnapshotStore.ACTION_RESTORE_AUTO_LYRIC).apply {
+                    putExtra(UniversalSnapshotStore.EXTRA_OWNER_PACKAGE, currentPkg)
+                    putExtra(UniversalSnapshotStore.EXTRA_GENERATION, currentGen)
+                    putExtra(UniversalSnapshotStore.EXTRA_TRACK_KEY, "${currentTitle.trim()}|${currentArtist.trim()}".lowercase())
+                    addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                    addFlags(0x01000000)
+                }
+                context.sendBroadcast(intent)
+                Toast.makeText(context, context.getString(R.string.toast_restore_auto_lyric), Toast.LENGTH_SHORT).show()
+                onLyricBound()
+            }) {
+                Text(stringResource(R.string.restore_auto_lyric))
+            }
             TextButton(onClick = {
                 val json = NoLyricPolicy.payloadJson(currentTitle, currentArtist, NoLyricPolicy.REASON_USER)
                 UniversalLyricCache.putManualBinding(context, currentTitle, currentArtist, json)

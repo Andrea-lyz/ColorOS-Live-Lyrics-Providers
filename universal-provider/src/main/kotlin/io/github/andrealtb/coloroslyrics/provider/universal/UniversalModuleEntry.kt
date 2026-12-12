@@ -717,6 +717,7 @@ class UniversalModuleEntry : XposedModule() {
                     addAction(UniversalSnapshotStore.ACTION_UPDATE_SOURCE_CONFIG)
                     addAction(UniversalSnapshotStore.ACTION_SET_SONG_OFFSET)
                     addAction(UniversalSnapshotStore.ACTION_CLEAR_CACHE)
+                    addAction(UniversalSnapshotStore.ACTION_RESTORE_AUTO_LYRIC)
                     addAction(UniversalFeatureConfig.ACTION_UPDATE)
                 }
                 val receiver = object : BroadcastReceiver() {
@@ -838,6 +839,14 @@ class UniversalModuleEntry : XposedModule() {
                                 if (priorityChanged) retryMissedTracks()
                                 UniversalDiagnostics.sourceConfigUpdated(sourcePriority.map { it.name })
                                 // The home screen shows whether the current player is on the clock fallback.
+                                publishSnapshot(context)
+                            }
+                            UniversalSnapshotStore.ACTION_RESTORE_AUTO_LYRIC -> {
+                                val pkg = intent.getStringExtra(UniversalSnapshotStore.EXTRA_OWNER_PACKAGE) ?: return
+                                val trackKey = intent.getStringExtra(UniversalSnapshotStore.EXTRA_TRACK_KEY)
+                                    ?.takeIf { it.isNotBlank() } ?: return
+                                val gen = intent.getLongExtra(UniversalSnapshotStore.EXTRA_GENERATION, -1L)
+                                restoreAutomaticLyric(pkg, trackKey, gen)
                                 publishSnapshot(context)
                             }
                             UniversalSnapshotStore.ACTION_CLEAR_CACHE -> {
@@ -1575,20 +1584,62 @@ class UniversalModuleEntry : XposedModule() {
         return (lines + ("cachedSongs=" + count)).joinToString("\n").trimEnd() + "\n"
     }
 
-    private fun loadManualBinding(key: String): String? {
-        val file = java.io.File("/data/system/universal_manual_bindings.json")
-        if (!file.isFile) return null
-        return runCatching {
-            JSONObject(file.readText()).optString(key).takeIf { it.isNotBlank() }
-        }.getOrNull()
-    }
+    private fun loadManualBinding(key: String): String? = UniversalManualBindings.get(key)
 
     private fun saveManualBinding(key: String, jsonStr: String) {
-        runCatching {
-            val file = java.io.File("/data/system/universal_manual_bindings.json")
-            val obj = if (file.isFile) JSONObject(file.readText()) else JSONObject()
-            obj.put(key, jsonStr)
-            file.writeText(obj.toString())
+        UniversalManualBindings.put(key, jsonStr)
+    }
+
+    /**
+     * Undoes a manual choice for one track (#30): drops its manual binding (a chosen lyric or a
+     * confirmed "no lyric") and its cached lyric, which a manual choice also writes. When the track
+     * is playing, its published lyric is withdrawn and fetched again automatically.
+     */
+    private fun restoreAutomaticLyric(ownerPackage: String, trackKey: String, generation: Long) {
+        val title = trackKey.substringBefore('|')
+        val artist = trackKey.substringAfter('|', "")
+        val hadBinding = UniversalManualBindings.remove(trackKey)
+        val hadCache = UniversalLyricCache.remove(title, artist)
+        val session = repository.snapshot().sessions.find { it.descriptor.ownerPackage == ownerPackage }
+        val descriptor = session?.descriptor
+        val cacheKey = descriptor?.let { "$ownerPackage|${it.trackGeneration}" }
+        val identity = descriptor?.title?.takeIf { it.isNotBlank() }?.let { it to descriptor.artist.orEmpty() }
+            ?: cacheKey?.let { key -> lookupIdentityByKey[key]?.let { (t, a) -> t to a.orEmpty() } }
+        val playing = descriptor != null && cacheKey != null && identity != null &&
+            (descriptor.trackGeneration == generation || bindingKey(identity.first, identity.second) == trackKey)
+        if (playing) {
+            realLyricsByPackage.remove(cacheKey)
+            fetchBackoffUntil.remove(cacheKey)
+            activeRecords[ownerPackage]?.let(::withdrawPublishedLyric)
+            triggerBackgroundFetch(
+                ownerPackage,
+                identity!!.first,
+                identity.second,
+                descriptor!!.album,
+                descriptor.durationMs,
+                descriptor.trackGeneration
+            )
+        }
+        UniversalDiagnostics.autoLyricRestored(ownerPackage, hadBinding, hadCache, playing)
+    }
+
+    /** Removes this module's lyricInfo from the player's current metadata; a player's own is kept. */
+    private fun withdrawPublishedLyric(record: Any) {
+        if (isOverriding.get() == true) return
+        val metadataField = cachedMetadataField ?: return
+        val original = runCatching { metadataField.get(record) as? MediaMetadata }.getOrNull() ?: return
+        val existing = original.getString("lyricInfo") ?: return
+        if (UniversalMetadataOverlayPolicy.shouldPreserveExisting(existing, force = false)) return
+        try {
+            isOverriding.set(true)
+            runCatching {
+                val updated = MediaMetadata.Builder(original).putString("lyricInfo", null).build()
+                val lock = cachedLockField?.get(record) ?: record
+                synchronized(lock) { metadataField.set(record, updated) }
+                cachedPushMetadataUpdateMethod?.invoke(record)
+            }
+        } finally {
+            isOverriding.set(false)
         }
     }
 
