@@ -131,13 +131,13 @@ internal object UniversalDiagnostics {
        )
    }
 
-   fun autoLyricRestored(ownerPackage: String, hadBinding: Boolean, hadCache: Boolean, refetch: Boolean) {
+   fun autoLyricRestored(ownerPackage: String, hadBinding: Boolean, hadCache: Boolean, songTunes: Int, refetch: Boolean) {
        StructuredDiagnostics.logInfo(
            DiagnosticEvent(
                component = COMPONENT,
                area = "lyrics",
                event = "AUTO_LYRIC_RESTORED",
-               reason = "package=$ownerPackage hadBinding=$hadBinding hadCache=$hadCache refetch=$refetch"
+               reason = "package=$ownerPackage hadBinding=$hadBinding hadCache=$hadCache songTunes=$songTunes refetch=$refetch"
            )
        )
    }
@@ -167,6 +167,17 @@ internal object UniversalDiagnostics {
            )
        )
    }
+
+    fun lyricOffsetChanged(ownerPackage: String, scope: String, playerMs: Int, songMs: Int, republished: Boolean) {
+        StructuredDiagnostics.logInfo(
+            DiagnosticEvent(
+                component = COMPONENT,
+                area = "lyrics",
+                event = "LYRIC_OFFSET_CHANGED",
+                reason = "package=$ownerPackage scope=$scope playerMs=$playerMs songMs=$songMs republished=$republished"
+            )
+        )
+    }
 
     fun sourceConfigUpdated(priority: List<String>) {
         StructuredDiagnostics.logInfo(

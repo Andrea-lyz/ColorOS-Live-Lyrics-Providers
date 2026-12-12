@@ -5,7 +5,10 @@ internal object UniversalSnapshotUi {
     private val fields = setOf(
         "title", "artist", "album", "package", "generation",
         "lyricSource", "lyricStatus", "lyricClockFallback", "cachedSongs",
-        UniversalFeatureConfig.SNAPSHOT_AM_STATUS
+        UniversalFeatureConfig.SNAPSHOT_AM_STATUS,
+        UniversalSnapshotStore.SNAPSHOT_PLAYER_OFFSET,
+        UniversalSnapshotStore.SNAPSHOT_SONG_OFFSET,
+        UniversalSnapshotStore.SNAPSHOT_LYRIC_VERSION
     ) + UniversalLyricHistory.snapshotKeys
 
     fun parse(text: String): Map<String, String> = buildMap {

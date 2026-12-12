@@ -34,6 +34,7 @@ import io.github.andrealtb.coloroslyrics.provider.universal.api.LyricsSourceAggr
 import io.github.andrealtb.coloroslyrics.provider.universal.api.SearchCandidate
 import io.github.andrealtb.coloroslyrics.provider.universal.LyricsSourceConfigStore
 import io.github.andrealtb.coloroslyrics.provider.universal.UniversalLyricPayloadPolicy
+import io.github.andrealtb.coloroslyrics.provider.universal.UniversalSongOffsets
 import io.github.andrealtb.coloroslyrics.provider.universal.api.SongMatchScorer
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -64,9 +65,13 @@ fun SearchScreen(
     currentTitle: String,
     currentArtist: String,
     currentGen: Long,
+    lyricVersion: String,
+    playerOffsetMs: Int,
+    songOffsetMs: Int,
     onLyricBound: () -> Unit
 ) {
     val context = LocalContext.current
+    var showSongOffset by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val ttmlFirstLoaded by produceState<Boolean?>(null, context) {
         value = withContext(Dispatchers.IO) {
@@ -229,6 +234,13 @@ fun SearchScreen(
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.surface
             )
+        )
+
+        SongOffsetRow(
+            available = currentTitle.isNotBlank() && lyricVersion.isNotBlank(),
+            playerOffsetMs = playerOffsetMs,
+            songOffsetMs = songOffsetMs,
+            onClick = { showSongOffset = true }
         )
 
         Row(
@@ -497,6 +509,34 @@ fun SearchScreen(
             }
         }
     }
+    if (showSongOffset && lyricVersion.isNotBlank()) {
+        val trackLabel = listOf(currentTitle, currentArtist).filter { it.isNotBlank() }.joinToString(" · ")
+        LyricOffsetDialog(
+            title = stringResource(R.string.song_offset_title),
+            label = trackLabel,
+            initialMs = songOffsetMs,
+            minMs = UniversalSongOffsets.MIN_MS,
+            maxMs = UniversalSongOffsets.MAX_MS,
+            normalize = UniversalSongOffsets::normalize,
+            description = stringResource(R.string.song_offset_desc),
+            summary = { value ->
+                context.getString(R.string.song_offset_summary, signedMs(playerOffsetMs), signedMs(value), signedMs(playerOffsetMs + value))
+            },
+            onDismiss = { showSongOffset = false },
+            onSave = { value ->
+                showSongOffset = false
+                context.sendBroadcast(Intent(UniversalSnapshotStore.ACTION_SET_SONG_OFFSET).apply {
+                    setPackage("android")
+                    putExtra(UniversalSnapshotStore.EXTRA_OWNER_PACKAGE, currentPkg)
+                    putExtra(UniversalSnapshotStore.EXTRA_TRACK_KEY, UniversalSongOffsets.trackKey(currentTitle, currentArtist))
+                    putExtra(UniversalSnapshotStore.EXTRA_LYRIC_VERSION, lyricVersion)
+                    putExtra(UniversalSnapshotStore.EXTRA_OFFSET_MS, UniversalSongOffsets.normalize(value))
+                    addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                })
+                Toast.makeText(context, context.getString(R.string.toast_song_offset_applied), Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
 }
 
 @Composable
@@ -600,5 +640,55 @@ private fun CandidateFormatTag(
             .padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
         Text(text, fontSize = 11.sp, color = MaterialTheme.colorScheme.onTertiaryContainer)
+    }
+}
+
+/** Current track's lyric timing: player offset + this track's fine-tune = published offset (#31). */
+@Composable
+private fun SongOffsetRow(
+    available: Boolean,
+    playerOffsetMs: Int,
+    songOffsetMs: Int,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = available, onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.song_offset_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+                )
+                Text(
+                    if (available) {
+                        stringResource(
+                            R.string.song_offset_summary,
+                            signedMs(playerOffsetMs),
+                            signedMs(songOffsetMs),
+                            signedMs(playerOffsetMs + songOffsetMs)
+                        )
+                    } else {
+                        stringResource(R.string.song_offset_unavailable)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (available) {
+                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }

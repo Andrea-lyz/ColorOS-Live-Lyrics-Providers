@@ -118,4 +118,17 @@
     <string name="format_probing">Checking format…</string>
     <string name="format_apple_uncached">Not in free sources</string>
     <string name="format_none">No lyrics</string>
+    <string name="players_offset_hint">Tap an enabled player to set its lyric timing offset</string>
+    <string name="lyric_offset_title">Lyric timing offset</string>
+    <string name="lyric_offset_value">%1$s ms</string>
+    <string name="lyric_offset_row">Lyric offset %1$s ms · %2$s</string>
+    <string name="lyric_offset_desc">Positive values delay the whole lyric and negative values show it earlier, for every lyric source of this player. If the player reports a position ahead of the sound (such as Amazon Music), start around +500 ms.</string>
+    <string name="lyric_offset_reset">Reset</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="song_offset_title">Lyric timing for this track</string>
+    <string name="song_offset_summary">Player %1$s + track %2$s = %3$s ms</string>
+    <string name="song_offset_unavailable">No lyric for the current track yet</string>
+    <string name="song_offset_desc">Applies only to the current lyric of this track and stops applying when the track gets another lyric or automatic lyrics are restored. Positive values delay the lyric, negative values show it earlier.</string>
+    <string name="toast_song_offset_applied">Applied to this track</string>
 </resources>

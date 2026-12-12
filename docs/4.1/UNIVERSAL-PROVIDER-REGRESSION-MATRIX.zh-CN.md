@@ -26,7 +26,7 @@
 | 缓存命中 | 不联网并直接附加 lyricInfo | 已验证 |
 | 网络失败 | 保持无歌词并按退避重试 | 已验证日志路径，需补设备复测 |
 | 手动绑定歌词 | 切歌返回后仍使用绑定结果 | 待设备复测 |
-| 恢复自动获取（误设“确认无词”或手动歌词后） | 清除该曲的手动设置和缓存，撤下当前 lyricInfo 并重新自动获取，日志 `AUTO_LYRIC_RESTORED hadBinding=true refetch=true`；切走再切回不再使用旧设置；播放器自带的 lyricInfo 不被撤下 | 单元测试覆盖存储清理；待设备复测 |
+| 恢复自动获取（误设“确认无词”或手动歌词后） | 清除该曲的手动设置、缓存和本曲微调，撤下当前 lyricInfo 并重新自动获取，日志 `AUTO_LYRIC_RESTORED hadBinding=true songTunes=… refetch=true`；切走再切回不再使用旧设置；播放器自带的 lyricInfo 不被撤下 | 2026-12-12 Amazon Music 设备验证：`hadBinding=true hadCache=true songTunes=1 refetch=true`，约 3 s 后恢复歌词，无需切歌。播放中途“确认无词”时 Bridge 会把无歌词的 lyricInfo 当作同曲短暂缺失而保留当前歌词，要等该曲重新加载才撤下，需 Bridge 侧配合 |
 | 纯音乐/无歌词 | 保持无歌词大封面 | 待设备复测 |
 | B 站/视频应用未勾选 | 不注入 lyricInfo | 已有白名单门禁，待复测 |
 | 关闭“优先使用逐字时间轴”，保留 rawLyric | 发布逐行 `rawLyric`，Bridge 渲染逐行 + 翻译，不回退官方渲染 | 单元测试覆盖 payload；待设备复测 |
@@ -39,6 +39,9 @@
 | UAPP 连续快切 5–10 次 | 每次切歌 generation 只增 1，不出现旧标题歌词；`IDENTITY_GATE` 记录被拦截的撕裂 payload | 单元测试覆盖两种到达顺序；待设备复测 |
 | UAPP 类粗粒度进度 + 当前 Bridge（行号时钟对齐） | 行边界不回跳，官方行号与逐字填充同时切换；Bridge 日志含 `Hooked lyric position controller`，renderer debug 下 `NATIVE_CLOCK_ALIGNED` 的 `\|deltaMs\|` ≤ 600 | Bridge 单元测试含粗粒度锚点模拟；2026-09-25 设备日志（自动逐行开启）：`controllerHooked=true`，`deltaMs` −174..+251，行号采样单调 |
 | 上一行场景下关闭“进度粒度粗时自动逐行” | 逐字模式下行切换不回跳，高亮行与逐字填充一致（不闪回上一行满填充） | 待设备复测 |
+| 播放器歌词时间偏移（如 Amazon Music 设 +500 ms） | 保存后当前曲目立即重发 lyricInfo，不重新搜索，日志 `LYRIC_OFFSET_CHANGED republished=true`；逐行、逐字、翻译和 TTML 时间一起延后；切歌、暂停恢复、拖进度后仍保持 | 2026-12-12 Amazon Music 设备验证：+500 ms 立即重发（`republished=true`），Bridge 约 70 ms 后重解析同曲，用户确认与声音对齐，下一首从缓存发布同样带偏移；暂停恢复、拖进度待复测 |
+| 偏移只作用于设置的播放器 | 其他播放器的 lyricInfo 不变；偏移为 0 时发布内容与之前完全一致；PlaybackState 不被改写 | 单元测试覆盖零偏移；待设备复测 |
+| 本曲歌词时间微调（歌词搜索页） | 显示“播放器 + 本曲 = 实际”，保存后当前曲目立即重发，日志 `LYRIC_OFFSET_CHANGED scope=song`；换成别的歌词（重新搜索、手动换歌词、缓存失效后取到别的版本）后微调不再生效；恢复自动获取时一并清除 | 2026-12-12 设备验证：本曲 +50 ms 立即重发，用户确认对齐；恢复自动获取时 `songTunes=1` 一并清除；换歌词后失效由单元测试覆盖，待设备复测 |
 
 ## ColorOS 17（Android 17）适配
 

@@ -118,4 +118,17 @@
     <string name="format_probing">识别格式…</string>
     <string name="format_apple_uncached">免费源未收录</string>
     <string name="format_none">无歌词</string>
+    <string name="players_offset_hint">点按已启用的播放器可设置歌词时间偏移</string>
+    <string name="lyric_offset_title">歌词时间偏移</string>
+    <string name="lyric_offset_value">%1$s ms</string>
+    <string name="lyric_offset_row">歌词偏移 %1$s ms · %2$s</string>
+    <string name="lyric_offset_desc">正值让歌词整体延后，负值提前，对这个播放器的所有歌词来源生效。播放器上报的进度比实际声音早时（如 Amazon Music），可从 +500 ms 开始试。</string>
+    <string name="lyric_offset_reset">归零</string>
+    <string name="action_save">保存</string>
+    <string name="action_cancel">取消</string>
+    <string name="song_offset_title">本曲歌词时间微调</string>
+    <string name="song_offset_summary">播放器 %1$s + 本曲 %2$s = 实际 %3$s ms</string>
+    <string name="song_offset_unavailable">当前曲目还没有歌词</string>
+    <string name="song_offset_desc">只对这首歌当前这份歌词生效；换成别的歌词或恢复自动获取后不再生效。正值让歌词延后，负值提前。</string>
+    <string name="toast_song_offset_applied">已应用本曲微调</string>
 </resources>
