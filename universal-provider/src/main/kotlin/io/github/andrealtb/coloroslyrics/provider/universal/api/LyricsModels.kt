@@ -58,7 +58,9 @@ data class FetchReport(
     val result: LyricResult?,
     val transientFailure: Boolean,
     val attemptCount: Int,
-    val reason: String
+    val reason: String,
+    /** The walk stopped early because the caller no longer needs this track. */
+    val cancelled: Boolean = false
 )
 
 interface LyricsSource {

@@ -117,6 +117,20 @@ internal object UniversalDiagnostics {
        )
    }
 
+   /** A lookup that was not run, or stopped early: `superseded` by another track, or a `placeholder`. */
+   fun fetchSkipped(ownerPackage: String, generation: Long, reason: String) {
+       StructuredDiagnostics.logInfo(
+           DiagnosticEvent(
+               component = COMPONENT,
+               area = "lyrics",
+               event = "FETCH_SKIPPED",
+               generation = generation,
+                session = "fetch|$ownerPackage|$generation",
+                reason = "package=$ownerPackage $reason"
+           )
+       )
+   }
+
    fun fetchEmpty(ownerPackage: String, generation: Long, reason: String) {
        StructuredDiagnostics.logWarning(
            DiagnosticEvent(
