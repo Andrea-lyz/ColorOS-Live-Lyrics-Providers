@@ -11,6 +11,27 @@ on:
           - release
         default: debug
         required: true
+      module:
+        description: 'Provider module (all = full v5 matrix + artwork)'
+        type: choice
+        options:
+          - all
+          - universal-provider
+          - player-qq
+          - player-netease
+          - player-apple
+          - player-kugou
+          - kuwo-music
+          - player-salt
+          - player-cone
+          - player-lx
+          - player-poweramp
+          - player-spotify
+          - player-qishui
+          - player-readify
+          - artwork-provider-am
+        default: all
+        required: true
 
 jobs:
   build-and-release:
@@ -19,6 +40,7 @@ jobs:
 
     env:
       BUILD_TYPE: ${{ github.event.inputs.build-type || 'release' }}
+      MODULE: ${{ github.event.inputs.module || 'all' }}
 
     steps:
       - name: Checkout Code
@@ -48,9 +70,11 @@ jobs:
           echo "${{ secrets.SIGNING_KEY }}" | base64 -d > release.jks
 
       - name: Run v5 Provider tests
+        if: ${{ env.MODULE == 'all' }}
         run: ./gradlew testV5Matrix --rerun-tasks
 
       - name: Build v5 Provider APKs
+        if: ${{ env.MODULE == 'all' }}
         run: |
           if [ "$BUILD_TYPE" = "release" ]; then
             ./gradlew assembleV5MatrixRelease --build-cache
@@ -63,10 +87,46 @@ jobs:
           RELEASE_KEY_ALIAS: ${{ secrets.ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
+      - name: Run single Provider tests
+        if: ${{ env.MODULE != 'all' }}
+        run: ./gradlew ":${MODULE}:testDebugUnitTest" --build-cache
+
+      - name: Build single Provider APK
+        if: ${{ env.MODULE != 'all' }}
+        run: |
+          if [ "$BUILD_TYPE" = "release" ]; then
+            ./gradlew ":${MODULE}:assembleRelease" --build-cache
+          else
+            ./gradlew ":${MODULE}:assembleDebug" --build-cache
+          fi
+          mkdir -p single-apk
+          cp "${MODULE}"/build/outputs/apk/"${BUILD_TYPE}"/*.apk single-apk/
+          APK_COUNT=$(find single-apk -maxdepth 1 -name "*.apk" | wc -l)
+          if [ "$APK_COUNT" -ne 1 ]; then
+            echo "Expected exactly 1 APK for ${MODULE}, found $APK_COUNT" >&2
+            exit 1
+          fi
+          ls -lh single-apk/
+        env:
+          RELEASE_STORE_FILE: ../release.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
+      - name: Upload single Provider APK to Artifacts
+        if: ${{ env.MODULE != 'all' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.MODULE }}-${{ env.BUILD_TYPE }}-apk
+          path: single-apk/*.apk
+          if-no-files-found: error
+
       - name: Verify artwork contract mirror
+        if: ${{ env.MODULE == 'all' }}
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/verify-artwork-contract.ps1 -RepoRoot .
 
       - name: Build Dynamic Artwork Provider APK
+        if: ${{ env.MODULE == 'all' }}
         run: |
           if [ "$BUILD_TYPE" = "release" ]; then
             ./gradlew :artwork-provider-am:assembleRelease --build-cache
@@ -80,6 +140,7 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
       - name: Collect APKs to flat directory
+        if: ${{ env.MODULE == 'all' }}
         run: |
           mkdir -p collected-apks
 
@@ -96,6 +157,7 @@ jobs:
           fi
 
       - name: Create Provider bundle
+        if: ${{ env.MODULE == 'all' }}
         run: |
           mkdir -p bundled-apks
           if ! compgen -G "collected-apks/*.apk" > /dev/null; then
@@ -107,6 +169,7 @@ jobs:
           ls -lh bundled-apks/
 
       - name: Upload APKs to Artifacts
+        if: ${{ env.MODULE == 'all' }}
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.BUILD_TYPE }}-apks
@@ -115,6 +178,7 @@ jobs:
           archive: false
 
       - name: Upload Provider bundle to Artifacts
+        if: ${{ env.MODULE == 'all' }}
         uses: actions/upload-artifact@v4
         with:
           name: ColorOS-Live-Lyrics-Providers-${{ env.BUILD_TYPE }}-bundle
@@ -123,6 +187,7 @@ jobs:
           archive: false
 
       - name: Upload Dynamic Artwork Provider to Artifacts
+        if: ${{ env.MODULE == 'all' }}
         uses: actions/upload-artifact@v4
         with:
           name: dynamic-artwork-provider-${{ env.BUILD_TYPE }}
@@ -136,3 +201,4 @@ jobs:
           rm -f release.jks || true
           rm -rf collected-apks || true
           rm -rf bundled-apks || true
+          rm -rf single-apk || true
