@@ -54,7 +54,7 @@ the Bridge five-slot control according to player-specific evidence. QQ Music HD 
 
 ## Universal Player Provider
 
-Universal Player Provider (`Provider-Universal 1.1.6 (8)`) is for players without a dedicated
+Universal Player Provider (`Provider-Universal 1.1.7 (9)`) is for players without a dedicated
 adapter that still create a standard Android `MediaSession`. It has static scope only in
 `system_server` and receives an explicit target-package list from its settings app; unselected music,
 video, and other media apps are never observed, queried for lyrics, or written with `lyricInfo`.
@@ -80,6 +80,11 @@ in recent history and in search results.
 1.1.6 fixes songs that open on a lyric line (for example Sonify with status-bar lyrics) having no title for the
 whole song: the title is filled in once the real one can be recovered. Home shows the title the lyric lookup used,
 the home-screen snapshot is no longer rejected by the system (Home kept showing an old state), and it gains sanitized diagnostic logs.
+
+1.1.7 adds a per-player lyric time offset and a per-song fine-tune, and "Restore automatic" on the search page undoes
+a manual choice or a confirmed "no lyric". Lookups for tracks you already skipped give way to the current one and
+QQ Music's search endpoints are raced, so lyrics load much faster. Apple Music lyrics from the Paxsenix fallback get
+their spaces between words back. Removing the lock-screen lyric at once after "no lyric" mid-song needs Bridge 5.2.0.
 
 After installing it from the Bridge store, open **Universal Player Provider**: select target apps on the Players page,
 set lyric-source priority on Sources, and enable word timing, translations, raw lyrics, or sanitized
