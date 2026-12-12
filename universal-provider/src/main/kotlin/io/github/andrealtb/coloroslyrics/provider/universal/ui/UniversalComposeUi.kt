@@ -41,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.andrealtb.coloroslyrics.provider.universal.R
 import io.github.andrealtb.coloroslyrics.provider.universal.UniversalAppIo
+import io.github.andrealtb.coloroslyrics.provider.universal.UniversalSnapshotStore
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 
@@ -174,6 +175,9 @@ fun UniversalMainApp(
                                 currentTitle = snapshotMap["title"].orEmpty().takeUnless { it == "(missing)" }.orEmpty(),
                                 currentArtist = snapshotMap["artist"].orEmpty().takeUnless { it == "(missing)" }.orEmpty(),
                                 currentGen = snapshotMap["generation"]?.toLongOrNull() ?: 1L,
+                                lyricVersion = snapshotMap[UniversalSnapshotStore.SNAPSHOT_LYRIC_VERSION].orEmpty(),
+                                playerOffsetMs = snapshotMap[UniversalSnapshotStore.SNAPSHOT_PLAYER_OFFSET]?.toIntOrNull() ?: 0,
+                                songOffsetMs = snapshotMap[UniversalSnapshotStore.SNAPSHOT_SONG_OFFSET]?.toIntOrNull() ?: 0,
                                 onLyricBound = { currentScreen = Screen.HOME }
                             )
                             Screen.SETTINGS -> SettingsScreen(

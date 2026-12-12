@@ -157,6 +157,17 @@ internal object UniversalDiagnostics {
        )
    }
 
+    fun lyricOffsetChanged(ownerPackage: String, scope: String, playerMs: Int, songMs: Int, republished: Boolean) {
+        StructuredDiagnostics.logInfo(
+            DiagnosticEvent(
+                component = COMPONENT,
+                area = "lyrics",
+                event = "LYRIC_OFFSET_CHANGED",
+                reason = "package=$ownerPackage scope=$scope playerMs=$playerMs songMs=$songMs republished=$republished"
+            )
+        )
+    }
+
     fun sourceConfigUpdated(priority: List<String>) {
         StructuredDiagnostics.logInfo(
             DiagnosticEvent(

@@ -30,6 +30,8 @@ import io.github.andrealtb.coloroslyrics.provider.universal.PlayerBindingPolicy
 import io.github.andrealtb.coloroslyrics.provider.universal.R
 import io.github.andrealtb.coloroslyrics.provider.universal.UniversalBindingStore
 import io.github.andrealtb.coloroslyrics.provider.universal.UniversalAppIo
+import io.github.andrealtb.coloroslyrics.provider.universal.UniversalFeaturePrefs
+import io.github.andrealtb.coloroslyrics.provider.universal.UniversalLyricOffset
 import kotlinx.coroutines.withContext
 
 class PlayersUiState {
@@ -38,6 +40,8 @@ class PlayersUiState {
     var primaryUserOnly by mutableStateOf(true)
     var showMenu by mutableStateOf(false)
     var boundPackages by mutableStateOf(emptySet<String>())
+    var lyricOffsets by mutableStateOf(emptyMap<String, Int>())
+    var offsetTarget by mutableStateOf<AppItemUi?>(null)
     var allApps by mutableStateOf<List<AppItemUi>>(emptyList())
     var isLoading by mutableStateOf(true)
     var hydrated by mutableStateOf(false)
@@ -50,9 +54,11 @@ fun PlayersScreen(state: PlayersUiState) {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         if (!state.hydrated) {
-            state.boundPackages = withContext(UniversalAppIo.dispatcher) {
-                UniversalBindingStore.getBoundPackages(context).toSet()
+            val (bound, offsets) = withContext(UniversalAppIo.dispatcher) {
+                UniversalBindingStore.getBoundPackages(context).toSet() to UniversalFeaturePrefs.lyricOffsets(context)
             }
+            state.boundPackages = bound
+            state.lyricOffsets = offsets
             val cached = InstalledAppCatalog.peek()
             if (cached.isNotEmpty()) {
                 state.allApps = cached
@@ -169,7 +175,13 @@ fun PlayersScreen(state: PlayersUiState) {
             text = if (state.isLoading) stringResource(R.string.loading_apps) else stringResource(R.string.apps_summary, state.boundPackages.size, filteredApps.size),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 8.dp)
+            modifier = Modifier.padding(top = 8.dp)
+        )
+        Text(
+            text = stringResource(R.string.players_offset_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 8.dp)
         )
 
         LazyColumn(
@@ -185,11 +197,15 @@ fun PlayersScreen(state: PlayersUiState) {
                 val blockedReason = PlayerBindingPolicy.blockReason(app.packageName)
                 val isBlocked = blockedReason != null
                 val isBound = !isBlocked && state.boundPackages.contains(app.packageName)
+                val offsetMs = if (isBound) state.lyricOffsets[app.packageName] ?: 0 else 0
+                val offsetLabel = stringResource(R.string.lyric_offset_title)
 
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(72.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable(enabled = isBound, onClickLabel = offsetLabel) { state.offsetTarget = app }
                         .semantics(mergeDescendants = true) {},
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -216,7 +232,11 @@ fun PlayersScreen(state: PlayersUiState) {
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = if (isBlocked) "$blockedReason · ${app.packageName}" else app.packageName,
+                                text = when {
+                                    isBlocked -> "$blockedReason · ${app.packageName}"
+                                    offsetMs != 0 -> stringResource(R.string.lyric_offset_row, signedMs(offsetMs), app.packageName)
+                                    else -> app.packageName
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -246,6 +266,28 @@ fun PlayersScreen(state: PlayersUiState) {
                 }
             }
         }
+    }
+
+    state.offsetTarget?.let { target ->
+        LyricOffsetDialog(
+            title = stringResource(R.string.lyric_offset_title),
+            label = target.label,
+            initialMs = state.lyricOffsets[target.packageName] ?: 0,
+            minMs = UniversalLyricOffset.MIN_MS,
+            maxMs = UniversalLyricOffset.MAX_MS,
+            normalize = UniversalLyricOffset::normalize,
+            description = stringResource(R.string.lyric_offset_desc),
+            onDismiss = { state.offsetTarget = null },
+            onSave = { value ->
+                val normalized = UniversalLyricOffset.normalize(value)
+                state.lyricOffsets = state.lyricOffsets.toMutableMap().apply {
+                    if (normalized == 0) remove(target.packageName) else put(target.packageName, normalized)
+                }
+                state.offsetTarget = null
+                val app = context.applicationContext
+                UniversalAppIo.execute { UniversalFeaturePrefs.setLyricOffset(app, target.packageName, normalized) }
+            }
+        )
     }
 }
 

@@ -38,6 +38,9 @@
 | UAPP 连续快切 5–10 次 | 每次切歌 generation 只增 1，不出现旧标题歌词；`IDENTITY_GATE` 记录被拦截的撕裂 payload | 单元测试覆盖两种到达顺序；待设备复测 |
 | UAPP 类粗粒度进度 + 当前 Bridge（行号时钟对齐） | 行边界不回跳，官方行号与逐字填充同时切换；Bridge 日志含 `Hooked lyric position controller`，renderer debug 下 `NATIVE_CLOCK_ALIGNED` 的 `\|deltaMs\|` ≤ 600 | Bridge 单元测试含粗粒度锚点模拟；2026-09-25 设备日志（自动逐行开启）：`controllerHooked=true`，`deltaMs` −174..+251，行号采样单调 |
 | 上一行场景下关闭“进度粒度粗时自动逐行” | 逐字模式下行切换不回跳，高亮行与逐字填充一致（不闪回上一行满填充） | 待设备复测 |
+| 播放器歌词时间偏移（如 Amazon Music 设 +500 ms） | 保存后当前曲目立即重发 lyricInfo，不重新搜索，日志 `LYRIC_OFFSET_CHANGED republished=true`；逐行、逐字、翻译和 TTML 时间一起延后；切歌、暂停恢复、拖进度后仍保持 | 单元测试覆盖平移与钳零；待设备复测 |
+| 偏移只作用于设置的播放器 | 其他播放器的 lyricInfo 不变；偏移为 0 时发布内容与之前完全一致；PlaybackState 不被改写 | 单元测试覆盖零偏移；待设备复测 |
+| 本曲歌词时间微调（歌词搜索页） | 显示“播放器 + 本曲 = 实际”，保存后当前曲目立即重发，日志 `LYRIC_OFFSET_CHANGED scope=song`；换成别的歌词（重新搜索、手动换歌词、缓存失效后取到别的版本）后微调不再生效；恢复自动获取时一并清除 | 单元测试覆盖叠加、版本失效和按曲清除；待设备复测 |
 
 ## ColorOS 17（Android 17）适配
 

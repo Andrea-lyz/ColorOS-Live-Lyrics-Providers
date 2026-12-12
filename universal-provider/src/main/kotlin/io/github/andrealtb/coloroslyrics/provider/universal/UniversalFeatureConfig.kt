@@ -8,8 +8,8 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Lyric features configured from the app and applied where lyrics are fetched: the TTML-first
- * switch and the official Apple Music credentials.
+ * Lyric features configured from the app and applied in system_server: the TTML-first switch, the
+ * official Apple Music credentials and the per-player lyric time offsets ([UniversalLyricOffset]).
  *
  * The app keeps its copy in private preferences ([UniversalFeaturePrefs]); system_server keeps
  * its own in a `/data/system` file that only system_server can read. The update broadcast is sent
@@ -19,6 +19,8 @@ internal object UniversalFeatureConfig {
     const val ACTION_UPDATE = "io.github.andrealtb.coloroslyrics.provider.universal.ACTION_UPDATE_FEATURE_CONFIG"
     const val EXTRA_TTML_FIRST = "extra_ttml_first"
     const val EXTRA_AM_AUTH = "extra_am_auth"
+    /** JSON object of player package to lyric offset in milliseconds ([UniversalLyricOffset.encode]). */
+    const val EXTRA_LYRIC_OFFSETS = "extra_lyric_offsets"
     /** Snapshot key: `missing`, `ok` or `rejected` (never the token itself). */
     const val SNAPSHOT_AM_STATUS = "amAuthStatus"
 
@@ -29,7 +31,13 @@ internal object UniversalFeatureConfig {
         private set
 
     @Volatile
+    private var lyricOffsets: Map<String, Int> = emptyMap()
+
+    @Volatile
     private var loaded = false
+
+    /** What an update broadcast changed. */
+    data class Change(val ttmlChanged: Boolean, val offsetPackages: Set<String>)
 
     /** system_server only: reads the stored config once and routes Apple Music state to it. */
     fun ensureLoaded() {
@@ -38,6 +46,7 @@ internal object UniversalFeatureConfig {
             if (loaded) return
             val root = runCatching { JSONObject(File(FILE).readText()) }.getOrNull()
             ttmlFirst = root?.optBoolean("ttmlFirst") ?: false
+            lyricOffsets = UniversalLyricOffset.decode(root?.optJSONObject("lyricOffsets")?.toString())
             val auth = AppleMusicAuth.fromJson(root?.optJSONObject("appleMusic"))
             AppleMusicAuthState.loader = { auth }
             AppleMusicAuthState.saver = { persist() }
@@ -46,10 +55,17 @@ internal object UniversalFeatureConfig {
         }
     }
 
-    /** Applies an update broadcast; returns true when the TTML-first switch changed. */
-    fun consume(intent: Intent): Boolean {
+    /** system_server only: the lyric offset for [ownerPackage], 0 when none is set. */
+    fun lyricOffsetMs(ownerPackage: String): Int {
+        ensureLoaded()
+        return lyricOffsets[ownerPackage] ?: 0
+    }
+
+    /** Applies an update broadcast. */
+    fun consume(intent: Intent): Change {
         ensureLoaded()
         var ttmlChanged = false
+        var offsetPackages = emptySet<String>()
         if (intent.hasExtra(EXTRA_TTML_FIRST)) {
             val value = intent.getBooleanExtra(EXTRA_TTML_FIRST, ttmlFirst)
             ttmlChanged = value != ttmlFirst
@@ -63,8 +79,14 @@ internal object UniversalFeatureConfig {
             else incoming.copy(developerToken = previous.developerToken, developerTokenExpiry = previous.developerTokenExpiry)
             AppleMusicAuthState.set(merged, persist = false)
         }
+        if (intent.hasExtra(EXTRA_LYRIC_OFFSETS)) {
+            val incoming = UniversalLyricOffset.decode(intent.getStringExtra(EXTRA_LYRIC_OFFSETS))
+            val previous = lyricOffsets
+            offsetPackages = (previous.keys + incoming.keys).filterTo(HashSet()) { previous[it] != incoming[it] }
+            lyricOffsets = incoming
+        }
         persist()
-        return ttmlChanged
+        return Change(ttmlChanged, offsetPackages)
     }
 
     fun snapshotLines(): String {
@@ -79,6 +101,7 @@ internal object UniversalFeatureConfig {
             val root = JSONObject().apply {
                 put("ttmlFirst", ttmlFirst)
                 put("appleMusic", AppleMusicAuthState.current.toJson())
+                put("lyricOffsets", JSONObject(UniversalLyricOffset.encode(lyricOffsets)))
             }
             val target = File(FILE)
             val temp = File("$FILE.tmp")
@@ -95,6 +118,7 @@ internal object UniversalFeaturePrefs {
     private const val PREFS = "universal_features"
     private const val KEY_TTML_FIRST = "ttml_first"
     private const val KEY_AM_AUTH = "apple_music_auth"
+    private const val KEY_LYRIC_OFFSETS = "lyric_offsets"
 
     @Volatile
     private var appContext: Context? = null
@@ -115,6 +139,18 @@ internal object UniversalFeaturePrefs {
 
     fun setTtmlFirst(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_TTML_FIRST, enabled).apply()
+        pushToSystem(context)
+    }
+
+    fun lyricOffsets(context: Context): Map<String, Int> =
+        UniversalLyricOffset.decode(prefs(context).getString(KEY_LYRIC_OFFSETS, null))
+
+    /** Stores the offset for one player (0 removes it) and pushes all offsets to system_server. */
+    fun setLyricOffset(context: Context, ownerPackage: String, offsetMs: Int) {
+        val updated = lyricOffsets(context).toMutableMap()
+        val value = UniversalLyricOffset.normalize(offsetMs)
+        if (value == 0) updated.remove(ownerPackage) else updated[ownerPackage] = value
+        prefs(context).edit().putString(KEY_LYRIC_OFFSETS, UniversalLyricOffset.encode(updated)).apply()
         pushToSystem(context)
     }
 
@@ -140,6 +176,7 @@ internal object UniversalFeaturePrefs {
             addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             putExtra(UniversalFeatureConfig.EXTRA_TTML_FIRST, ttmlFirst(app))
             putExtra(UniversalFeatureConfig.EXTRA_AM_AUTH, AppleMusicAuthState.current.toJson().toString())
+            putExtra(UniversalFeatureConfig.EXTRA_LYRIC_OFFSETS, UniversalLyricOffset.encode(lyricOffsets(app)))
         })
     }
 
