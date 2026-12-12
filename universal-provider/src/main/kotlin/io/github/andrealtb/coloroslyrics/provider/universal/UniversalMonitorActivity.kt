@@ -106,20 +106,31 @@ class UniversalMonitorActivity : ComponentActivity() {
                 onClearCache = {
                     snapshotRevision++
                     cachedSongs.intValue = 0
-                    if (snapshotMap.value["cachedSongs"] != "0") {
-                        snapshotMap.value = snapshotMap.value + ("cachedSongs" to "0")
-                    }
+                    snapshotMap.value = (snapshotMap.value - UniversalLyricHistory.snapshotKeys) +
+                        ("cachedSongs" to "0") +
+                        (UniversalLyricHistory.SNAPSHOT_HISTORY_CLEARED to "true")
+                    val appContext = applicationContext
                     UniversalAppIo.execute {
+                        runCatching { UniversalLyricHistory.clear(appContext) }
+                        runCatching { UniversalLyricCache.clearManualBindings(appContext) }
                         runCatching {
                             val current = UniversalSnapshotStore.read()
                             if (!current.isNullOrBlank()) {
-                                val lines = current.lines().filterNot { it.startsWith("cachedSongs=") }
-                                val updated = (lines + "cachedSongs=0").joinToString("\n").trimEnd() + "\n"
+                                val stripped = UniversalLyricHistory.stripSnapshotLines(current)
+                                val lines = stripped.lines().filterNot {
+                                    it.isBlank() || it.startsWith("cachedSongs=")
+                                }
+                                val updated = (
+                                    lines +
+                                        "cachedSongs=0" +
+                                        "${UniversalLyricHistory.SNAPSHOT_HISTORY_CLEARED}=true"
+                                    ).joinToString("\n").trimEnd() + "\n"
                                 UniversalSnapshotStore.write(updated)
                             }
                         }
                     }
                     sendBroadcast(Intent(UniversalSnapshotStore.ACTION_CLEAR_CACHE).apply {
+                        setPackage("android")
                         addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                         addFlags(0x01000000)
                     })

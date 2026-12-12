@@ -51,6 +51,7 @@ fun SettingsScreen(
     var rawLyricEnabled by remember { mutableStateOf(true) }
     var debugEnabled by remember { mutableStateOf(false) }
     var settingsLoaded by remember { mutableStateOf(false) }
+    var showClearDataDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val settings = withContext(UniversalAppIo.dispatcher) {
             val prefs = context.getSharedPreferences(UniversalSettingsConstants.PREFS_NAME, Context.MODE_PRIVATE)
@@ -253,20 +254,50 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 72.dp)
-                .clip(RoundedCornerShape(20.dp)),
+                .clip(RoundedCornerShape(20.dp))
+                .clickable { showClearDataDialog = true },
             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             leadingContent = { Icon(Icons.Filled.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
             headlineContent = { Text(stringResource(R.string.lyric_cache), style = MaterialTheme.typography.bodyLarge) },
             supportingContent = { Text(stringResource(R.string.cached_songs, cachedSongsCount), style = MaterialTheme.typography.bodySmall) },
             trailingContent = {
-                IconButton(onClick = {
-                    onClearCache()
-                    Toast.makeText(context, context.getString(R.string.toast_cache_cleared), Toast.LENGTH_SHORT).show()
-                }) {
-                    Icon(Icons.Filled.Delete, contentDescription = "清理缓存")
+                IconButton(onClick = { showClearDataDialog = true }) {
+                    Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.action_clear))
                 }
             }
         )
+
+        if (showClearDataDialog) {
+            AlertDialog(
+                onDismissRequest = { showClearDataDialog = false },
+                icon = {
+                    Icon(
+                        Icons.Filled.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                },
+                title = { Text(stringResource(R.string.clear_local_data_title)) },
+                text = { Text(stringResource(R.string.clear_local_data_warning)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showClearDataDialog = false
+                            onClearCache()
+                            Toast.makeText(context, context.getString(R.string.toast_cache_cleared), Toast.LENGTH_SHORT).show()
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Text(stringResource(R.string.action_confirm_clear))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showClearDataDialog = false }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                }
+            )
+        }
 
         Text(stringResource(R.string.section_logs), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
 

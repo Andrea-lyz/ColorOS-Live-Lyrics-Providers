@@ -55,4 +55,27 @@ class UniversalManualBindingsTest {
         assertEquals("{\"lyric\":\"[00:01.00]x\"}", UniversalLyricCache.get("Other", "Artist", file))
         assertFalse(UniversalLyricCache.remove("Song", "Artist", file))
     }
+
+    @Test
+    fun `clearing manual bindings removes both manual lyrics and confirmed no-lyric entries`() {
+        val file = folder.newFile().apply { delete() }
+        UniversalManualBindings.put("song|artist", noLyric, file)
+        UniversalManualBindings.put("other|artist", "{\"lyric\":\"[00:01.00]x\"}", file)
+
+        assertEquals(2, UniversalManualBindings.clear(file))
+        assertNull(UniversalManualBindings.get("song|artist", file))
+        assertNull(UniversalManualBindings.get("other|artist", file))
+        assertEquals(0, UniversalManualBindings.clear(file))
+    }
+
+    @Test
+    fun `clearing manual bindings truncates to empty even if file stays on disk`() {
+        val file = folder.newFile()
+        UniversalManualBindings.put("song|artist", noLyric, file)
+
+        assertEquals(1, UniversalManualBindings.clear(file))
+        if (!file.isFile) file.writeText("{}")
+        assertNull(UniversalManualBindings.get("song|artist", file))
+        assertEquals(0, UniversalManualBindings.clear(file))
+    }
 }
