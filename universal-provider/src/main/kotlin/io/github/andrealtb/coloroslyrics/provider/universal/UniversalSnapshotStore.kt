@@ -10,6 +10,8 @@ internal object UniversalSnapshotStore {
     const val ACTION_UPDATE_PLAYER_BINDINGS = "io.github.andrealtb.coloroslyrics.provider.universal.ACTION_UPDATE_PLAYER_BINDINGS"
     const val ACTION_INJECT_REAL_LYRIC = "io.github.andrealtb.coloroslyrics.provider.universal.ACTION_INJECT_REAL_LYRIC"
     const val ACTION_CLEAR_CACHE = "io.github.andrealtb.coloroslyrics.provider.universal.ACTION_CLEAR_CACHE"
+    /** Clears one track's manual choice and cached lyric, then fetches it automatically again (#30). */
+    const val ACTION_RESTORE_AUTO_LYRIC = "io.github.andrealtb.coloroslyrics.provider.universal.ACTION_RESTORE_AUTO_LYRIC"
     const val ACTION_UPDATE_SOURCE_CONFIG = "io.github.andrealtb.coloroslyrics.provider.universal.ACTION_UPDATE_SOURCE_CONFIG"
     const val EXTRA_CACHED_SONGS = "extra_cached_songs"
     const val EXTRA_CACHE_CLEARED = "extra_cache_cleared"
@@ -24,6 +26,8 @@ internal object UniversalSnapshotStore {
     const val EXTRA_OWNER_PACKAGE = "extra_owner_package"
     const val EXTRA_GENERATION = "extra_generation"
     const val EXTRA_LYRIC_INFO = "extra_lyric_info"
+    /** `title|artist`, trimmed and lowercased: the manual binding key. */
+    const val EXTRA_TRACK_KEY = "extra_track_key"
     const val EXTRA_SNAPSHOT = "extra_snapshot"
     const val EXTRA_ARTWORK = "extra_artwork"
     const val EXTRA_ARTWORK_REVISION = "extra_artwork_revision"
