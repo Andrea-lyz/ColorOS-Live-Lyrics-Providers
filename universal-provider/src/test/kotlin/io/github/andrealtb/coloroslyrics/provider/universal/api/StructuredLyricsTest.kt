@@ -108,4 +108,138 @@ class StructuredLyricsTest {
         val qrc = "<Lyric_1 LyricContent=\"[1000,800]Don&apos;t(1000,800)\"/>"
         assertEquals("Don't", StructuredLyrics.parseQrc(qrc).single().text)
     }
+
+    @Test
+    fun dropsTmeTranslationCopyrightNoticeWithoutShiftingFollowingLines() {
+        val original = listOf(
+            TimedLine(0, 3000, listOf(TimedWord(0, 3000, "us. - Gracie Abrams/Taylor Swift"))),
+            TimedLine(3000, 7000, listOf(TimedWord(3000, 7000, "Written by: Gracie Abrams/Taylor Swift/Aaron Dessner"))),
+            TimedLine(7000, 10500, listOf(TimedWord(7000, 10500, "Produced by: Gracie Abrams/Taylor Swift/Aaron Dessner"))),
+            TimedLine(11000, 13800, listOf(TimedWord(11000, 13800, "I know you know"))),
+            TimedLine(14000, 16800, listOf(TimedWord(14000, 16800, "It felt just like a joke"))),
+            TimedLine(17000, 20500, listOf(TimedWord(17000, 20500, "I show you don't"))),
+            TimedLine(21000, 23800, listOf(TimedWord(21000, 23800, "And now we're talkin'"))),
+            TimedLine(24000, 27000, listOf(TimedWord(24000, 27000, "I know your ghost")))
+        )
+        // Notice 5 sung lines and 5 non-empty trans lines (TME notice + 4 real translations,
+        // last sung line untranslated) — previously triggered blind 1-to-1 shift.
+        val trans = StructuredLyrics.parseLrc(
+            """
+            [00:00.00]TME享有本翻译作品的著作权
+            [00:07.00]//
+            [00:11.00]其实我们心底都清楚
+            [00:14.00]我们的恋情不过是众人眼中的笑谈
+            [00:17.00]我付出真心坦诚以待 而你却截然相反
+            [00:21.00]此刻我们言不由衷地谈论着
+            [00:24.00]//
+            """.trimIndent()
+        )
+
+        val lrc = StructuredLyrics.toTranslationLrc(StructuredLyrics.merge(original, trans))
+        assertEquals(
+            listOf(
+                "[00:11.000]其实我们心底都清楚",
+                "[00:14.000]我们的恋情不过是众人眼中的笑谈",
+                "[00:17.000]我付出真心坦诚以待 而你却截然相反",
+                "[00:21.000]此刻我们言不由衷地谈论着"
+            ).joinToString("\n"),
+            lrc
+        )
+    }
+
+    @Test
+    fun filtersCopyrightAndTranslationCreditNotices() {
+        assertTrue(StructuredLyrics.isCreditOrMeta("TME享有本翻译作品的著作权"))
+        assertTrue(StructuredLyrics.isCreditOrMeta("TME 享有本翻译作品的著作权"))
+        assertTrue(StructuredLyrics.isCreditOrMeta("腾讯音乐享有本翻译作品的著作权"))
+        assertTrue(StructuredLyrics.isCreditOrMeta("本翻译作品著作权归TME所有"))
+        assertTrue(StructuredLyrics.isCreditOrMeta("翻译：某某"))
+        assertTrue(StructuredLyrics.isCreditOrMeta("译者: 某某"))
+        assertTrue(StructuredLyrics.isCreditOrMeta("Translated by: Someone"))
+        assertTrue(!StructuredLyrics.isCreditOrMeta("其实我们心底都清楚"))
+    }
+
+    @Test
+    fun unrecognizedExtraTranslationDoesNotShiftOrStuffUnrelatedSungLine() {
+        val original = listOf(
+            TimedLine(10000, 12800, listOf(TimedWord(10000, 12800, "Line one"))),
+            TimedLine(13000, 15800, listOf(TimedWord(13000, 15800, "Line two"))),
+            TimedLine(16000, 18800, listOf(TimedWord(16000, 18800, "Oh"))),
+            TimedLine(19000, 21800, listOf(TimedWord(19000, 21800, "Line four")))
+        )
+        // Same line count as original (4 == 4), with an unrecognized notice at 00:00 and missing line 3.
+        val trans = listOf(
+            TimedLine(0, 1000, listOf(TimedWord(0, 1000, "Some unknown provider notice"))),
+            TimedLine(10050, 12800, listOf(TimedWord(10050, 12800, "第一行"))),
+            TimedLine(13050, 15800, listOf(TimedWord(13050, 15800, "第二行"))),
+            TimedLine(19050, 21800, listOf(TimedWord(19050, 21800, "第四行")))
+        )
+
+        val lrc = StructuredLyrics.toTranslationLrc(StructuredLyrics.merge(original, trans))
+        assertEquals(
+            listOf(
+                "[00:10.000]第一行",
+                "[00:13.000]第二行",
+                "[00:19.000]第四行"
+            ).joinToString("\n"),
+            lrc
+        )
+    }
+
+    @Test
+    fun nearbyStrayTranslationDoesNotStealExactMatch() {
+        val original = listOf(
+            TimedLine(11000, 13800, listOf(TimedWord(11000, 13800, "I know you know"))),
+            TimedLine(14000, 16800, listOf(TimedWord(14000, 16800, "It felt just like a joke")))
+        )
+        val trans = listOf(
+            TimedLine(9800, 10900, listOf(TimedWord(9800, 10900, "Stray intro label"))),
+            TimedLine(11020, 13800, listOf(TimedWord(11020, 13800, "其实我们心底都清楚"))),
+            TimedLine(14030, 16800, listOf(TimedWord(14030, 16800, "我们的恋情不过是众人眼中的笑谈")))
+        )
+
+        val lrc = StructuredLyrics.toTranslationLrc(StructuredLyrics.merge(original, trans))
+        assertEquals(
+            listOf(
+                "[00:11.000]其实我们心底都清楚",
+                "[00:14.000]我们的恋情不过是众人眼中的笑谈"
+            ).joinToString("\n"),
+            lrc
+        )
+    }
+
+    @Test
+    fun alignsTranslationAgainstFirstWordStartOnQrcPreRoll() {
+        val original = listOf(
+            TimedLine(
+                startMs = 9000,
+                endMs = 13500,
+                words = listOf(
+                    TimedWord(11000, 12000, "I know "),
+                    TimedWord(12000, 13500, "you know")
+                )
+            ),
+            TimedLine(
+                startMs = 14000,
+                endMs = 17000,
+                words = listOf(
+                    TimedWord(14000, 15500, "It felt "),
+                    TimedWord(15500, 17000, "just like a joke")
+                )
+            )
+        )
+        val trans = listOf(
+            TimedLine(11050, 13500, listOf(TimedWord(11050, 13500, "其实我们心底都清楚"))),
+            TimedLine(14050, 17000, listOf(TimedWord(14050, 17000, "我们的恋情不过是众人眼中的笑谈")))
+        )
+
+        val lrc = StructuredLyrics.toTranslationLrc(StructuredLyrics.merge(original, trans))
+        assertEquals(
+            listOf(
+                "[00:09.000]其实我们心底都清楚",
+                "[00:14.000]我们的恋情不过是众人眼中的笑谈"
+            ).joinToString("\n"),
+            lrc
+        )
+    }
 }
