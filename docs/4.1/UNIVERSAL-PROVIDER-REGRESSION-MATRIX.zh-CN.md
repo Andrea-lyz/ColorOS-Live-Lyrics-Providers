@@ -21,7 +21,8 @@
 | 暂停后恢复 | 保持同一 track identity 和 lyricInfo | 待设备复测 |
 | 同曲 seek/repeat | 不误判为换歌 | 待设备复测 |
 | 真实切歌 | generation 增加并加载新歌词 | 已验证，artist 变化和 position reset 可触发 |
-| 快速连续切歌 | 旧请求不得覆盖新曲 | 待设备复测 |
+| 快速连续切歌 | 旧请求不得覆盖新曲，也不阻塞新曲取词：已离开曲目的排队请求记录 `FETCH_SKIPPED superseded stage=queued`，进行中的在下一个来源前停止（`stage=network`） | 单元测试覆盖替代规则与中途停止；待设备复测 |
+| Amazon Music 换歌前后的无标题占位 metadata | 只查缓存不联网，记录 `FETCH_SKIPPED placeholder`；真实曲目的取词不再排在占位请求之后 | 单元测试覆盖判定；待设备复测 |
 | 缓存命中 | 不联网并直接附加 lyricInfo | 已验证 |
 | 网络失败 | 保持无歌词并按退避重试 | 已验证日志路径，需补设备复测 |
 | 手动绑定歌词 | 切歌返回后仍使用绑定结果 | 待设备复测 |

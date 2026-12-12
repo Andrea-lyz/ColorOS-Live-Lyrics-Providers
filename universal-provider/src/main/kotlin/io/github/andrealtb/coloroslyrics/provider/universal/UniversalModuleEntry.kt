@@ -125,6 +125,7 @@ class UniversalModuleEntry : XposedModule() {
     private val clockQuality = PlaybackClockQuality()
     private val scheduledIdentitySettle = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val fetchBackoffUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val fetchGate = UniversalFetchGate()
     private data class ArtworkSnapshot(
         val source: java.lang.ref.WeakReference<android.graphics.Bitmap>,
         val sourceGenerationId: Int,
@@ -554,6 +555,12 @@ class UniversalModuleEntry : XposedModule() {
                 if (!cached.isNullOrBlank() && !NoLyricPolicy.isRetryableMiss(cached)) {
                     realJson = updateGeneration(cached, currentGen, ownerPackage)
                     realLyricsByPackage[cacheKey] = realJson
+                } else if (UniversalFetchGate.isPlaceholderLookup(
+                        recordSession.descriptor.title, incomingTitle, recovered?.first, durationMs
+                    )
+                ) {
+                    // The caches were checked above; a placeholder title never reaches the network.
+                    UniversalDiagnostics.fetchSkipped(ownerPackage, currentGen, "placeholder")
                 } else {
                     triggerBackgroundFetch(ownerPackage, title, artist.orEmpty(), album, durationMs, currentGen)
                 }
@@ -1113,10 +1120,19 @@ class UniversalModuleEntry : XposedModule() {
         val previousBackoff = fetchBackoffUntil[fetchKey] ?: 0L
         if (now < previousBackoff) return
         fetchBackoffUntil[fetchKey] = now + 5_000L
+        // The worker is single-threaded: a lookup for a track the player has already left
+        // must not hold up the current one.
+        fetchGate.register(ownerPackage, title, artist)
+        val superseded = { fetchGate.isSuperseded(ownerPackage, title, artist) }
 
         backgroundExecutor.execute {
             runCatching {
                 android.os.StrictMode.setThreadPolicy(android.os.StrictMode.ThreadPolicy.LAX)
+                if (superseded()) {
+                    UniversalDiagnostics.fetchSkipped(ownerPackage, generation, "superseded stage=queued")
+                    fetchBackoffUntil.remove(fetchKey)
+                    return@execute
+                }
                 val manualKey = bindingKey(title, artist)
                 val manual = loadManualBinding(manualKey)
                 if (!manual.isNullOrBlank()) {
@@ -1167,7 +1183,18 @@ class UniversalModuleEntry : XposedModule() {
                     durationMs = durationMs,
                     generation = generation
                 )
-                val report = aggregator.fetchFirst(query, sourcePriority, preferWordTiming = wordTimingEnabled, preferTtml = UniversalFeatureConfig.ttmlFirst)
+                val report = aggregator.fetchFirst(
+                    query,
+                    sourcePriority,
+                    preferWordTiming = wordTimingEnabled,
+                    preferTtml = UniversalFeatureConfig.ttmlFirst,
+                    isCancelled = superseded
+                )
+                if (report.cancelled) {
+                    UniversalDiagnostics.fetchSkipped(ownerPackage, generation, "superseded stage=network " + report.reason)
+                    fetchBackoffUntil.remove(fetchKey)
+                    return@execute
+                }
                 val result = report.result
                 val instrumental = result != null && io.github.andrealtb.coloroslyrics.provider.universal.api.SongMatchScorer.isInstrumentalOrCreditsOnly(result.lyric)
                 val usable = result != null && result.lyric.isNotBlank() && !instrumental

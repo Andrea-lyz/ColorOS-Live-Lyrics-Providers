@@ -62,14 +62,18 @@ class LyricsSourceAggregator(
      * With [preferTtml] the enabled sources that deliver TTML are asked first (keeping their
      * relative order) and a delivered TTML wins outright; when none has one, the usual winner is
      * converted to TTML. Sources the user disabled stay disabled.
+     *
+     * [isCancelled] is checked before each source; once it is true the walk stops and the report
+     * is [FetchReport.cancelled] with no result, so a partial walk is never cached as the answer.
      */
     fun fetchFirst(
         query: TrackQuery,
         priority: List<SourceId> = SourceId.values().toList(),
         preferWordTiming: Boolean = false,
-        preferTtml: Boolean = false
+        preferTtml: Boolean = false,
+        isCancelled: () -> Boolean = { false }
     ): FetchReport {
-        val report = fetchInOrder(query, priority, preferWordTiming, preferTtml)
+        val report = fetchInOrder(query, priority, preferWordTiming, preferTtml, isCancelled)
         val result = report.result ?: return report
         if (!preferTtml || SongMatchScorer.isInstrumentalOrCreditsOnly(result.lyric)) return report
         return report.copy(result = TtmlLyricWriter.withConvertedTtml(result))
@@ -79,7 +83,8 @@ class LyricsSourceAggregator(
         query: TrackQuery,
         priority: List<SourceId>,
         preferWordTiming: Boolean,
-        preferTtml: Boolean
+        preferTtml: Boolean,
+        isCancelled: () -> Boolean
     ): FetchReport {
         val ordered = priority.distinct().let { ids ->
             if (preferTtml) ids.sortedBy { if (source(it).deliversTtml) 0 else 1 } else ids
@@ -94,6 +99,15 @@ class LyricsSourceAggregator(
         var instrumentalFallback: LyricResult? = null
 
         for (id in ordered) {
+            if (isCancelled()) {
+                return FetchReport(
+                    result = null,
+                    transientFailure = false,
+                    attemptCount = reasons.size,
+                    reason = "cancelled:" + reasons.joinToString(";").ifEmpty { "beforeFirstSource" },
+                    cancelled = true
+                )
+            }
             val started = System.currentTimeMillis()
             UniversalDiagnostics.sourceAttempt(id.name, query.generation, priorityText)
             val attempt = runCatching { source(id).fetchLyrics(query) }

@@ -3,6 +3,8 @@ package io.github.andrealtb.coloroslyrics.provider.universal.api
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LyricsSourceAggregatorTest {
     private class FakeSource(
@@ -139,5 +141,41 @@ class LyricsSourceAggregatorTest {
 
         assertNotNull(report.result)
         assertEquals("universal/qq", report.result.source)
+    }
+
+    @Test
+    fun cancelledWalkStopsBeforeTheNextSourceAndKeepsNoPartialResult() {
+        val qq = FakeSource(
+            "qq",
+            LyricResult("晴天", "周杰伦", lyric = lineLyric, rawLyric = lineLyric, source = "universal/qq")
+        )
+        val netease = FakeSource(
+            "netease",
+            LyricResult("晴天", "周杰伦", lyric = lineLyric, rawLyric = wordTimedRaw, source = "universal/netease")
+        )
+        val aggregator = LyricsSourceAggregator(qqSource = qq, netEaseSource = netease, appleMusicSource = FakeSource("apple", null))
+
+        val report = aggregator.fetchFirst(
+            query,
+            priority = listOf(LyricsSourceAggregator.SourceId.QQ, LyricsSourceAggregator.SourceId.NETEASE),
+            preferWordTiming = true,
+            isCancelled = { qq.calls > 0 }
+        )
+
+        assertEquals(1, qq.calls)
+        assertEquals(0, netease.calls)
+        assertTrue(report.cancelled)
+        assertNull(report.result)
+    }
+
+    @Test
+    fun walkCancelledBeforeTheFirstSourceAsksNoSource() {
+        val qq = FakeSource("qq", null)
+        val aggregator = LyricsSourceAggregator(qqSource = qq)
+
+        val report = aggregator.fetchFirst(query, priority = listOf(LyricsSourceAggregator.SourceId.QQ), isCancelled = { true })
+
+        assertEquals(0, qq.calls)
+        assertTrue(report.cancelled)
     }
 }
