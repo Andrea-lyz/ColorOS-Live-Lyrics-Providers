@@ -65,6 +65,9 @@ class UniversalModuleEntry : XposedModule() {
      */
     @Volatile
     private var recentHistory = ""
+    @Volatile
+    private var historyCleared = false
+    private var historyClearedForKey: String? = null
     private val configExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
         Thread({
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
@@ -209,7 +212,7 @@ class UniversalModuleEntry : XposedModule() {
         }.getOrNull()
         boundPackages = loadBoundPackages()
         repository.updateBoundFilter(boundPackages, SystemClock.elapsedRealtime())
-        currentSystemContext()?.let(::ensureRequestReceiver)
+        scheduleRequestReceiverRegistration()
         currentSystemContext()?.let { UniversalBridgeBindingNotifier.notify(it, boundPackages) }
         hook(setMetadata)
             .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
@@ -704,6 +707,24 @@ class UniversalModuleEntry : XposedModule() {
     }
 
 
+    /**
+     * At early boot (`onSystemServerLoaded`) ActivityManagerService is not yet ready, so the
+     * first `registerReceiver` attempt fails. Retry on a short backoff so commands like
+     * `ACTION_CLEAR_CACHE` work right after reboot before any player has emitted metadata.
+     */
+    private fun scheduleRequestReceiverRegistration(attempt: Int = 0) {
+        if (receiverRegistered) return
+        currentSystemContext()?.let(::ensureRequestReceiver)
+        if (receiverRegistered) return
+        val delaysSec = longArrayOf(2L, 5L, 10L, 15L, 30L)
+        if (attempt >= delaysSec.size) return
+        metadataReplayExecutor.schedule(
+            { scheduleRequestReceiverRegistration(attempt + 1) },
+            delaysSec[attempt],
+            java.util.concurrent.TimeUnit.SECONDS
+        )
+    }
+
     private fun ensureRequestReceiver(context: Context) {
         io.github.andrealtb.coloroslyrics.provider.runtimediagnostics.ProviderRuntimeDiagnostics.register(context)
         if (receiverRegistered) return
@@ -793,6 +814,10 @@ class UniversalModuleEntry : XposedModule() {
                                     activeRecords[pkg]?.let { activeRecord ->
                                         overlayMetadata(activeRecord, activeSession, cachedMetadataField, cachedLockField, cachedPushMetadataUpdateMethod, force = true)
                                     }
+                                    synchronized(snapshotLock) {
+                                        historyCleared = false
+                                        historyClearedForKey = null
+                                    }
                                 } else if (isManual && targetTitle.isNotBlank()) {
                                     UniversalLyricHistory.row(
                                         targetTitle,
@@ -801,6 +826,8 @@ class UniversalModuleEntry : XposedModule() {
                                         lyricStatusOf(payload)
                                     )?.let { row ->
                                         synchronized(snapshotLock) {
+                                            historyCleared = false
+                                            historyClearedForKey = null
                                             recentHistory = UniversalLyricHistory.replaceInPlace(recentHistory, row)
                                         }
                                     }
@@ -875,21 +902,56 @@ class UniversalModuleEntry : XposedModule() {
                             }
                             UniversalSnapshotStore.ACTION_CLEAR_CACHE -> {
                                 val cleared = UniversalLyricCache.clear()
-                                // Drop negative and missed entries so they can retry, while keeping an
-                                // already-published lyric for the active generation from immediately
-                                // re-fetching on the next 1s playback tick and re-populating the cache.
+                                UniversalManualBindings.clear()
+                                // Drop negative, missed, and manual entries so confirmed "no lyric"
+                                // and manual bindings do not linger in memory, while keeping an
+                                // already-published automatic lyric for the active generation from
+                                // immediately re-fetching on the next 1s playback tick.
+                                val droppedPackages = mutableSetOf<String>()
                                 realLyricsByPackage.entries
                                     .filter { (_, value) ->
                                         runCatching {
                                             val obj = JSONObject(value)
-                                            obj.optBoolean("noLyric", false) || obj.optString("lyric").isBlank()
+                                            obj.optBoolean("noLyric", false) ||
+                                                obj.optString("lyric").isBlank() ||
+                                                obj.optString("source").contains("manual", ignoreCase = true)
                                         }.getOrDefault(true)
                                     }
-                                    .forEach { entry -> realLyricsByPackage.remove(entry.key) }
+                                    .forEach { entry ->
+                                        realLyricsByPackage.remove(entry.key)
+                                        droppedPackages += entry.key.substringBefore('|')
+                                    }
                                 fetchBackoffUntil.clear()
+                                val liveSnapshot = repository.snapshot()
+                                droppedPackages.forEach { pkg ->
+                                    activeRecords[pkg]?.let(::withdrawPublishedLyric)
+                                    val session = liveSnapshot.sessions.find { it.descriptor.ownerPackage == pkg }
+                                    val descriptor = session?.descriptor
+                                    if (descriptor != null && descriptor.playing && boundPackages.contains(pkg)) {
+                                        val (title, artist) = displayIdentity(descriptor)
+                                        if (!title.isNullOrBlank()) {
+                                            triggerBackgroundFetch(
+                                                pkg,
+                                                title,
+                                                artist.orEmpty(),
+                                                descriptor.album,
+                                                descriptor.durationMs,
+                                                descriptor.trackGeneration
+                                            )
+                                        }
+                                    }
+                                }
                                 synchronized(snapshotLock) {
-                                    val snap = latestSnapshotText ?: format(null, 0, 0)
-                                    val updated = upsertCachedSongs(snap)
+                                    recentHistory = ""
+                                    historyCleared = true
+                                    historyClearedForKey = liveSnapshot.selected?.descriptor?.let {
+                                        "${it.ownerPackage}|${it.trackGeneration}"
+                                    }
+                                    val updated = format(
+                                        liveSnapshot.selected,
+                                        liveSnapshot.sessions.size,
+                                        liveSnapshot.selectionRevision
+                                    )
                                     latestSnapshotText = updated
                                     (c ?: context ?: currentSystemContext())?.let { ctx ->
                                         sendSnapshotBroadcast(ctx, updated, cacheCleared = cleared.songs, force = true)
@@ -937,7 +999,12 @@ class UniversalModuleEntry : XposedModule() {
             val snapshot = repository.snapshot()
             val descriptor = snapshot.selected?.descriptor
             val lyricPayload = descriptor?.let { lyricPayloadFor(it.ownerPackage, it.trackGeneration) }
-            if (descriptor != null && boundPackages.contains(descriptor.ownerPackage)) {
+            val currentKey = descriptor?.let { "${it.ownerPackage}|${it.trackGeneration}" }
+            if (historyCleared && currentKey != null && currentKey != historyClearedForKey) {
+                historyCleared = false
+                historyClearedForKey = null
+            }
+            if (!historyCleared && descriptor != null && boundPackages.contains(descriptor.ownerPackage)) {
                 val (title, artist) = displayIdentity(descriptor)
                 UniversalLyricHistory.row(
                     title,
@@ -1170,6 +1237,9 @@ class UniversalModuleEntry : XposedModule() {
             ).append('\n')
             append(UniversalSnapshotStore.SNAPSHOT_LYRIC_VERSION).append('=').append(lyricVersion.orEmpty()).append('\n')
             append(UniversalFeatureConfig.snapshotLines())
+            if (historyCleared) {
+                append(UniversalLyricHistory.SNAPSHOT_HISTORY_CLEARED).append("=true\n")
+            }
             append(UniversalLyricHistory.snapshotLines(recentHistory))
         }
     }
@@ -1436,7 +1506,11 @@ class UniversalModuleEntry : XposedModule() {
         if (replay) replayMetadataForGeneration(ownerPackage, generation)
         // The track may already have been skipped, so its row takes the result where it stands.
         UniversalLyricHistory.row(title, artist, lyricSourceOf(payload), lyricStatusOf(payload))?.let { row ->
-            synchronized(snapshotLock) { recentHistory = UniversalLyricHistory.replaceInPlace(recentHistory, row) }
+            synchronized(snapshotLock) {
+                historyCleared = false
+                historyClearedForKey = null
+                recentHistory = UniversalLyricHistory.replaceInPlace(recentHistory, row)
+            }
         }
         publishSnapshot(null)
         // The first callback can race SystemUI's notification/card creation.

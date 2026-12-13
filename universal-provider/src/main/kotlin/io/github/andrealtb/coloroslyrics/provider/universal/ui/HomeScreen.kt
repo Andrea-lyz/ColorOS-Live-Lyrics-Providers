@@ -80,7 +80,8 @@ fun HomeScreen(
 
     // system_server's rows also change when a skipped track's fetch finishes.
     val serverHistory = UniversalLyricHistory.snapshotKeys.joinToString("\n") { snapshotMap[it].orEmpty() }
-    LaunchedEffect(currentTitle, currentArtist, lyricSource, lyricStatus, serverHistory) {
+    val historyCleared = snapshotMap[UniversalLyricHistory.SNAPSHOT_HISTORY_CLEARED] == "true"
+    LaunchedEffect(currentTitle, currentArtist, lyricSource, lyricStatus, serverHistory, historyCleared) {
         historyList = withContext(UniversalAppIo.dispatcher) {
             // Idempotent with SnapshotReceiver; recording here keeps the list in step with this snapshot.
             UniversalLyricHistory.record(context, snapshotMap)

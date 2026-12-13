@@ -12,6 +12,7 @@ internal object UniversalLyricHistory {
     private const val PREFS_NAME = "universal_ui_history"
     private const val KEY_ORDERED = "ordered"
     const val MAX_ROWS = 5
+    const val SNAPSHOT_HISTORY_CLEARED = "historyCleared"
 
     /** Snapshot keys that carry system_server's rows, newest first. */
     val snapshotKeys: List<String> = List(MAX_ROWS) { "history$it" }
@@ -30,6 +31,13 @@ internal object UniversalLyricHistory {
         if (updated != previous) prefs.edit().putString(KEY_ORDERED, updated).apply()
     }
 
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .apply()
+    }
+
     fun load(context: Context): List<Entry> =
         parse(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_ORDERED, "").orEmpty())
 
@@ -42,9 +50,11 @@ internal object UniversalLyricHistory {
 
     /**
      * Returns the stored rows merged with the snapshot: system_server's rows first, then the
-     * current track. Null when the snapshot carries neither.
+     * current track. Returns `""` when the snapshot explicitly marks history as cleared, or null
+     * when the snapshot carries neither.
      */
     internal fun update(previous: String, snapshot: Map<String, String>): String? {
+        if (snapshot[SNAPSHOT_HISTORY_CLEARED] == "true") return ""
         val serverRows = snapshotKeys.mapNotNull { key ->
             snapshot[key]?.takeIf { it.substringBefore('\t').isNotBlank() }
         }
@@ -110,6 +120,15 @@ internal object UniversalLyricHistory {
         .take(MAX_ROWS)
         .mapIndexed { index, row -> "${snapshotKeys[index]}=$row\n" }
         .joinToString("")
+
+    /** Drops `historyN=...` and `historyCleared=...` lines from a formatted snapshot text. */
+    internal fun stripSnapshotLines(text: String): String = text.lines()
+        .filterNot { line ->
+            line.startsWith("$SNAPSHOT_HISTORY_CLEARED=") ||
+                snapshotKeys.any { key -> line.startsWith("$key=") }
+        }
+        .joinToString("\n")
+        .trimEnd() + "\n"
 
     internal fun parse(raw: String): List<Entry> = raw.lines().filter { it.isNotBlank() }.map { line ->
         val parts = line.split('\t')

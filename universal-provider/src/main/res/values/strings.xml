@@ -86,7 +86,10 @@
     <string name="section_local_data">本地数据</string>
     <string name="lyric_cache">歌词缓存</string>
     <string name="cached_songs">已缓存 %1$d 首歌曲</string>
-    <string name="toast_cache_cleared">已请求清理自动歌词缓存</string>
+    <string name="clear_local_data_title">清除本地歌词数据</string>
+    <string name="clear_local_data_warning">此操作不可撤销，将同时清除以下本地数据：\n\n• 自动获取的歌词缓存\n• 首页的近期歌词历史记录\n• 所有手动搜索并绑定的歌词\n• 所有“确认无词”状态\n\n已启用的播放器、歌词源优先级与账号设置不会被清除。</string>
+    <string name="action_confirm_clear">确认清除</string>
+    <string name="toast_cache_cleared">已清除歌词缓存、历史记录与手动绑定</string>
     <string name="section_logs">日志</string>
     <string name="logcat">Logcat</string>
     <string name="logcat_desc">启用后将日志输出到 LSP 日志</string>

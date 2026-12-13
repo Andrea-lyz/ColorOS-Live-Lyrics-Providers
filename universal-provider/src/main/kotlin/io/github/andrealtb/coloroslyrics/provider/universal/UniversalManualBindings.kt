@@ -19,7 +19,11 @@ internal object UniversalManualBindings {
     @Synchronized
     fun put(key: String, lyricInfoJson: String, file: File = File(SYSTEM_PATH)) {
         runCatching {
-            val root = if (file.isFile) JSONObject(file.readText()) else JSONObject()
+            val root = if (file.isFile) {
+                runCatching { JSONObject(file.readText()) }.getOrNull() ?: JSONObject()
+            } else {
+                JSONObject()
+            }
             root.put(key, lyricInfoJson)
             file.writeText(root.toString())
         }
@@ -36,5 +40,16 @@ internal object UniversalManualBindings {
             file.writeText(root.toString())
             true
         }.getOrDefault(false)
+    }
+
+    /** Removes every manual lyric binding and confirmed "no lyric" entry; returns the cleared count. */
+    @Synchronized
+    fun clear(file: File = File(SYSTEM_PATH)): Int {
+        if (!file.isFile) return 0
+        val count = runCatching { JSONObject(file.readText()).length() }.getOrDefault(0)
+        // Truncate to an empty object first so a directory that denies unlink still clears every entry.
+        runCatching { file.writeText("{}") }
+        runCatching { file.delete() }
+        return count
     }
 }

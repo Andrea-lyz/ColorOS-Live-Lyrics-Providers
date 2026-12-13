@@ -93,4 +93,32 @@ class UniversalLyricHistoryTest {
 
         assertEquals(listOf("Let It Happen"), UniversalLyricHistory.parse(updated).map { it.title })
     }
+
+    @Test
+    fun `cleared history flag wipes stored rows even while a track is still in the snapshot`() {
+        val stored = listOf(row("Old 1", "success"), row("Old 2", "noLyric", "none")).joinToString("\n")
+        val clearedSnapshot = UniversalSnapshotUi.parse(
+            "package=player\ntitle=Active Song\nartist=Artist\ngeneration=3\n" +
+                "lyricSource=universal/qq\nlyricStatus=success\ncachedSongs=0\n" +
+                "${UniversalLyricHistory.SNAPSHOT_HISTORY_CLEARED}=true\n"
+        )
+
+        val updated = UniversalLyricHistory.update(stored, clearedSnapshot)
+        assertEquals("", updated)
+        assertEquals(emptyList(), UniversalLyricHistory.parse(updated!!))
+    }
+
+    @Test
+    fun `stripSnapshotLines removes history rows and cleared marker while keeping other fields`() {
+        val raw = "package=player\ntitle=Song\ncachedSongs=2\n" +
+            "${UniversalLyricHistory.SNAPSHOT_HISTORY_CLEARED}=true\n" +
+            UniversalLyricHistory.snapshotLines(row("Song", "success"))
+        val stripped = UniversalLyricHistory.stripSnapshotLines(raw)
+        val parsed = UniversalSnapshotUi.parse(stripped)
+
+        assertEquals("player", parsed["package"])
+        assertEquals("Song", parsed["title"])
+        assertNull(parsed["history0"])
+        assertNull(parsed[UniversalLyricHistory.SNAPSHOT_HISTORY_CLEARED])
+    }
 }

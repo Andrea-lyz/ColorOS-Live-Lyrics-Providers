@@ -86,7 +86,10 @@
     <string name="section_local_data">Local data</string>
     <string name="lyric_cache">Lyrics cache</string>
     <string name="cached_songs">%1$d songs cached</string>
-    <string name="toast_cache_cleared">Requested clearing automatic lyrics cache</string>
+    <string name="clear_local_data_title">Clear local lyric data</string>
+    <string name="clear_local_data_warning">This cannot be undone and will clear all of the following local data:\n\n• Automatic lyrics cache\n• Home screen recent lyric history\n• All manually searched and bound lyrics\n• All \"Confirm no lyrics\" states\n\nEnabled players, source priority, and account settings will be kept.</string>
+    <string name="action_confirm_clear">Clear all</string>
+    <string name="toast_cache_cleared">Cleared lyrics cache, history, and manual bindings</string>
     <string name="section_logs">Logs</string>
     <string name="logcat">Logcat</string>
     <string name="logcat_desc">When on, logs are written to LSPosed logs</string>
