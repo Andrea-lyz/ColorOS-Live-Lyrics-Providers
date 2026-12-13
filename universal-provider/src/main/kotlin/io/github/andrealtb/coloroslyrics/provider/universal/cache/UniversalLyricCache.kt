@@ -133,6 +133,13 @@ object UniversalLyricCache {
             .apply()
     }
 
+    fun clearManualBindings(context: Context) {
+        context.getSharedPreferences("universal_manual_bindings", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .apply()
+    }
+
     internal data class EntryFields(
         val songName: String,
         val artist: String,
