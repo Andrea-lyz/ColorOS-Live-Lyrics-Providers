@@ -328,8 +328,8 @@
       "displayName": "Universal",
       "applicationId": "io.github.andrealtb.coloroslyrics.provider.universal",
       "applicationClass": "UniversalProviderApplication",
-      "versionName": "1.1.7",
-      "versionCode": 9,
+      "versionName": "1.1.8",
+      "versionCode": 10,
       "asset": "ColorOS-Live-Lyrics-Provider-Universal-v4.5.4.apk",
       "entryClass": "io.github.andrealtb.coloroslyrics.provider.universal.UniversalModuleEntry",
       "scopes": [
