@@ -51,6 +51,9 @@
     <string name="filter_system_apps_desc">包含系统用户与系统组件</string>
     <string name="disabled">禁用</string>
     <string name="search_now_playing">正在播放：%1$s - %2$s</string>
+    <string name="search_editing_history">正在编辑：%1$s - %2$s</string>
+    <string name="action_switch_to_playing">切回当前播放</string>
+    <string name="search_no_target_hint">请先播放曲目或从首页历史记录中选择要编辑的歌曲</string>
     <string name="track_placeholder">曲目名称</string>
     <string name="artist_placeholder">歌手</string>
     <string name="action_search">搜索</string>
@@ -60,10 +63,13 @@
     <string name="search_results">找到 %1$d 个歌词候选</string>
     <string name="confirm_no_lyric">确认无词</string>
     <string name="toast_no_lyric">已确认无词，锁屏将保持大封面</string>
+    <string name="toast_no_lyric_for">已为《%1$s》确认无词</string>
     <string name="toast_lyric_bound">已成功绑定歌词！</string>
+    <string name="toast_lyric_bound_for">已为《%1$s》绑定歌词</string>
     <string name="toast_lyric_failed">歌词拉取失败</string>
     <string name="restore_auto_lyric">恢复自动获取</string>
     <string name="toast_restore_auto_lyric">已清除这首歌的手动设置，正在重新自动获取</string>
+    <string name="toast_restore_auto_lyric_for">已恢复《%1$s》的自动获取</string>
     <string name="settings_title">设置</string>
     <string name="about_project">关于项目</string>
     <string name="section_source_priority">歌词源优先级</string>

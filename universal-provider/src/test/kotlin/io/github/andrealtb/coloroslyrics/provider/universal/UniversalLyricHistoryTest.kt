@@ -85,4 +85,12 @@ class UniversalLyricHistoryTest {
             UniversalLyricHistory.parse(odd).single()
         )
     }
+
+    @Test
+    fun `removeTitle drops only the targeted history row case-insensitively`() {
+        val rows = listOf(row("Let It Happen", "success"), row("us.", "noLyric", "none")).joinToString("\n")
+        val updated = UniversalLyricHistory.removeTitle(rows, "US.")
+
+        assertEquals(listOf("Let It Happen"), UniversalLyricHistory.parse(updated).map { it.title })
+    }
 }

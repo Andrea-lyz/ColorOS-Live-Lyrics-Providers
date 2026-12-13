@@ -51,6 +51,9 @@
     <string name="filter_system_apps_desc">Include system user and system components</string>
     <string name="disabled">Disabled</string>
     <string name="search_now_playing">Now playing: %1$s - %2$s</string>
+    <string name="search_editing_history">Editing: %1$s - %2$s</string>
+    <string name="action_switch_to_playing">Now playing</string>
+    <string name="search_no_target_hint">Play a track or pick one from Home history first</string>
     <string name="track_placeholder">Track</string>
     <string name="artist_placeholder">Artist</string>
     <string name="action_search">Search</string>
@@ -60,10 +63,13 @@
     <string name="search_results">Found %1$d lyric candidates</string>
     <string name="confirm_no_lyric">Confirm no lyrics</string>
     <string name="toast_no_lyric">Confirmed no lyrics. Lockscreen will keep the large cover.</string>
+    <string name="toast_no_lyric_for">Confirmed no lyrics for %1$s</string>
     <string name="toast_lyric_bound">Lyrics bound.</string>
+    <string name="toast_lyric_bound_for">Bound lyrics for %1$s</string>
     <string name="toast_lyric_failed">Failed to fetch lyrics</string>
     <string name="restore_auto_lyric">Restore automatic</string>
     <string name="toast_restore_auto_lyric">Cleared the manual choice for this track; fetching lyrics automatically again</string>
+    <string name="toast_restore_auto_lyric_for">Restored automatic lyrics for %1$s</string>
     <string name="settings_title">Settings</string>
     <string name="about_project">About</string>
     <string name="section_source_priority">Lyric source priority</string>
