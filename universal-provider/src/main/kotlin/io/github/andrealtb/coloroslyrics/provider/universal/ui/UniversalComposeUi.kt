@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.andrealtb.coloroslyrics.provider.universal.R
+import io.github.andrealtb.coloroslyrics.provider.universal.SearchTarget
 import io.github.andrealtb.coloroslyrics.provider.universal.UniversalAppIo
 import io.github.andrealtb.coloroslyrics.provider.universal.UniversalSnapshotStore
 import kotlinx.coroutines.withContext
@@ -60,7 +61,8 @@ fun UniversalMainApp(
     onOpenRuntimeDiagnostics: () -> Unit
 ) {
     var currentScreen by remember { mutableStateOf(initialScreen) }
-    var searchInitialQuery by remember { mutableStateOf("") }
+    var searchTargetOverride by remember { mutableStateOf<SearchTarget?>(null) }
+    var searchRequestId by remember { mutableStateOf(0L) }
 
     val searchState = remember { SearchUiState() }
     val playersState = remember { PlayersUiState() }
@@ -108,7 +110,13 @@ fun UniversalMainApp(
                         )
                         NavigationBarItem(
                             selected = currentScreen == Screen.SEARCH,
-                            onClick = { currentScreen = Screen.SEARCH },
+                            onClick = {
+                                if (currentScreen != Screen.SEARCH) {
+                                    searchTargetOverride = null
+                                    searchRequestId++
+                                }
+                                currentScreen = Screen.SEARCH
+                            },
                             icon = { Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.nav_search)) },
                             label = { Text(stringResource(R.string.nav_search)) },
                             colors = NavigationBarItemDefaults.colors(
@@ -158,8 +166,9 @@ fun UniversalMainApp(
                                 artworkBitmap = artworkBitmap,
                                 onRefreshSnapshot = onRefreshSnapshot,
                                 onConfirmNoLyric = onConfirmNoLyric,
-                                onNavigateToSearch = { query ->
-                                    searchInitialQuery = query
+                                onNavigateToSearch = { target ->
+                                    searchTargetOverride = target
+                                    searchRequestId++
                                     currentScreen = Screen.SEARCH
                                 },
                                 onLanguageSelected = { code ->
@@ -170,7 +179,8 @@ fun UniversalMainApp(
                             Screen.PLAYERS -> PlayersScreen(state = playersState)
                             Screen.SEARCH -> SearchScreen(
                                 state = searchState,
-                                initialQuery = searchInitialQuery,
+                                targetOverride = searchTargetOverride,
+                                searchRequestId = searchRequestId,
                                 currentPkg = snapshotMap["package"].orEmpty().takeUnless { it == "(none)" }.orEmpty(),
                                 currentTitle = snapshotMap["title"].orEmpty().takeUnless { it == "(missing)" }.orEmpty(),
                                 currentArtist = snapshotMap["artist"].orEmpty().takeUnless { it == "(missing)" }.orEmpty(),
@@ -178,7 +188,14 @@ fun UniversalMainApp(
                                 lyricVersion = snapshotMap[UniversalSnapshotStore.SNAPSHOT_LYRIC_VERSION].orEmpty(),
                                 playerOffsetMs = snapshotMap[UniversalSnapshotStore.SNAPSHOT_PLAYER_OFFSET]?.toIntOrNull() ?: 0,
                                 songOffsetMs = snapshotMap[UniversalSnapshotStore.SNAPSHOT_SONG_OFFSET]?.toIntOrNull() ?: 0,
-                                onLyricBound = { currentScreen = Screen.HOME }
+                                onClearTargetOverride = {
+                                    searchTargetOverride = null
+                                    searchRequestId++
+                                },
+                                onLyricBound = {
+                                    searchTargetOverride = null
+                                    currentScreen = Screen.HOME
+                                }
                             )
                             Screen.SETTINGS -> SettingsScreen(
                                 cachedSongsCount = cachedSongsCount,

@@ -87,6 +87,14 @@ class UniversalLyricHistoryTest {
     }
 
     @Test
+    fun `removeTitle drops only the targeted history row case-insensitively`() {
+        val rows = listOf(row("Let It Happen", "success"), row("us.", "noLyric", "none")).joinToString("\n")
+        val updated = UniversalLyricHistory.removeTitle(rows, "US.")
+
+        assertEquals(listOf("Let It Happen"), UniversalLyricHistory.parse(updated).map { it.title })
+    }
+
+    @Test
     fun `cleared history flag wipes stored rows even while a track is still in the snapshot`() {
         val stored = listOf(row("Old 1", "success"), row("Old 2", "noLyric", "none")).joinToString("\n")
         val clearedSnapshot = UniversalSnapshotUi.parse(

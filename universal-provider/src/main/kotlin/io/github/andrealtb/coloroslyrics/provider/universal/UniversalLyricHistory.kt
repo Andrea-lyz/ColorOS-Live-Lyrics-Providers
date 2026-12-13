@@ -41,6 +41,13 @@ internal object UniversalLyricHistory {
     fun load(context: Context): List<Entry> =
         parse(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_ORDERED, "").orEmpty())
 
+    fun removeTitle(context: Context, title: String) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val previous = prefs.getString(KEY_ORDERED, "").orEmpty()
+        val updated = removeTitle(previous, title)
+        if (updated != previous) prefs.edit().putString(KEY_ORDERED, updated).apply()
+    }
+
     /**
      * Returns the stored rows merged with the snapshot: system_server's rows first, then the
      * current track. Returns `""` when the snapshot explicitly marks history as cleared, or null
@@ -93,9 +100,18 @@ internal object UniversalLyricHistory {
     internal fun replaceInPlace(previous: String, row: String): String {
         val title = row.substringBefore('\t')
         val rows = previous.lines().filter { it.isNotBlank() }
-        val index = rows.indexOfFirst { it.substringBefore('\t') == title }
+        val index = rows.indexOfFirst { it.substringBefore('\t').equals(title, ignoreCase = true) }
         if (index < 0) return moveToTop(previous, row)
         return rows.toMutableList().apply { set(index, row) }.joinToString("\n")
+    }
+
+    /** Drops any stored row for [title] (case-insensitive). */
+    internal fun removeTitle(previous: String, title: String): String {
+        val cleanTitle = clean(title)
+        if (cleanTitle.isEmpty()) return previous
+        return previous.lines()
+            .filter { it.isNotBlank() && !it.substringBefore('\t').equals(cleanTitle, ignoreCase = true) }
+            .joinToString("\n")
     }
 
     /** `historyN=row` snapshot lines for system_server's rows. */
