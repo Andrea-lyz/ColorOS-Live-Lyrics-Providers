@@ -13,9 +13,6 @@ import io.github.andrealtb.coloroslyrics.provider.core.diagnostics.StructuredDia
 import io.github.libxposed.api.XposedModuleInterface
 import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -227,77 +224,24 @@ class ProviderModuleEntryTest {
     }
 
     @Test
-    fun scopeOnlyPolicyKeepsPluginInScopedProcessAndDetachesForeignProcess() {
+    fun scopeOnlyPolicyNeverDetachesOnPluginBeforeHost() {
         val policy = ScopeOnlyProcessPolicy(setOf("com.salt.music"))
 
-        withRecordedDiagnostics {
-            val mainEntry = FakeProviderModuleEntry(
-                processPolicy = policy,
-                currentProcessName = "com.salt.music",
-                providerId = ProviderId.SALT,
-                diagnosticsComponent = "provider/salt"
-            )
-            mainEntry.onPackageReady(readyParam("com.globaldrag.dragplugin"))
-            assertEquals(0, mainEntry.detachCount.get())
-        }
-
-        withRecordedDiagnostics {
-            val childEntry = FakeProviderModuleEntry(
-                processPolicy = policy,
-                currentProcessName = "com.salt.music:player",
-                providerId = ProviderId.SALT,
-                diagnosticsComponent = "provider/salt"
-            )
-            childEntry.onPackageReady(readyParam("com.globaldrag.dragplugin"))
-            assertEquals(0, childEntry.detachCount.get())
-        }
-
-        withRecordedDiagnostics {
-            val foreignEntry = FakeProviderModuleEntry(
-                processPolicy = policy,
-                currentProcessName = "com.other.app",
-                providerId = ProviderId.SALT,
-                diagnosticsComponent = "provider/salt"
-            )
-            foreignEntry.onPackageReady(readyParam("com.globaldrag.dragplugin"))
-            assertEquals(1, foreignEntry.detachCount.get())
-        }
-    }
-
-    @Test
-    fun concurrentPluginAndHostCallbacksNeverDetachEligibleProcess() {
-        val executor = Executors.newFixedThreadPool(2)
-        try {
-            repeat(50) {
+        // Includes a global android:process name that does not start with the host package.
+        listOf("com.salt.music", "com.salt.music:player", "com.salt.playback").forEach { process ->
+            withRecordedDiagnostics {
                 val entry = FakeProviderModuleEntry(
-                    processPolicy = neteaseLikePolicy(),
-                    currentProcessName = "com.netease.cloudmusic"
+                    processPolicy = policy,
+                    currentProcessName = process,
+                    providerId = ProviderId.SALT,
+                    diagnosticsComponent = "provider/salt"
                 )
-                val readyLatch = CountDownLatch(2)
-                val startLatch = CountDownLatch(1)
-                val futureA = executor.submit {
-                    readyLatch.countDown()
-                    startLatch.await(5, TimeUnit.SECONDS)
-                    entry.onPackageReady(readyParam("com.globaldrag.dragplugin"))
-                }
-                val futureB = executor.submit {
-                    readyLatch.countDown()
-                    startLatch.await(5, TimeUnit.SECONDS)
-                    entry.onPackageReady(readyParam("com.netease.cloudmusic"))
-                }
-                assertTrue(readyLatch.await(5, TimeUnit.SECONDS))
-                startLatch.countDown()
-                futureA.get(5, TimeUnit.SECONDS)
-                futureB.get(5, TimeUnit.SECONDS)
+                entry.onPackageReady(readyParam("com.globaldrag.dragplugin"))
+                entry.onPackageReady(readyParam("com.salt.music"))
 
                 assertEquals(0, entry.detachCount.get())
-                assertEquals(
-                    listOf("com.netease.cloudmusic" to "com.netease.cloudmusic"),
-                    entry.scheduledPackages
-                )
+                assertEquals(listOf("com.salt.music" to process), entry.scheduledPackages)
             }
-        } finally {
-            executor.shutdownNow()
         }
     }
 }

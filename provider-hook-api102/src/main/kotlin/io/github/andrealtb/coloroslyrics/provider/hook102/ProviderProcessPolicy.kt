@@ -7,11 +7,11 @@
 package io.github.andrealtb.coloroslyrics.provider.hook102
 
 /**
- * package + process gate evaluated before any business hook is installed. Only processes rejected
- * by [acceptsProcess] are detached from further lifecycle callbacks; non-target packages loaded
- * inside an eligible host process (such as OEM framework plugins or WebView add-ons) are skipped
- * without detaching the module. The accepted package set must stay equal to the matrix scopes in
- * release/v5-provider-matrix.json.
+ * package + process gate evaluated before any business hook is installed. A process is detached
+ * from further lifecycle callbacks only when it can host none of [packages] (see
+ * [acceptsProcess]); non-target packages loaded inside an eligible host process (OEM framework
+ * plugins, WebView, GMS modules) are skipped without detaching. The accepted package set must stay
+ * equal to the matrix scopes in release/v5-provider-matrix.json.
  */
 interface ProviderProcessPolicy {
     /** All host packages this Provider covers. */
@@ -19,25 +19,24 @@ interface ProviderProcessPolicy {
 
     fun accepts(packageName: String, processName: String): Boolean
 
-    /**
-     * Whether [processName] itself can ever host an accepted package for this Provider.
-     * Used to avoid detaching the entire process when a secondary/plugin package (for example an
-     * OEM framework plugin or WebView add-on) triggers [ProviderModuleEntry.onPackageReady] inside
-     * an eligible host process.
-     */
-    fun acceptsProcess(processName: String): Boolean =
-        packages.any { hostPackage -> accepts(hostPackage, processName) }
-
     /** Short profile label used in structured logs. Must not contain sensitive values. */
     fun describe(packageName: String, processName: String): String = "default"
 }
 
+/**
+ * Whether [processName] can host any package this policy covers.
+ *
+ * Derived from [ProviderProcessPolicy.accepts] instead of being declared per policy, so a process
+ * name that accepts a host package can never be detached by a callback for another package, and
+ * no policy can disagree with itself. Scope-only policies accept every process of their hosts and
+ * therefore never detach on an add-on package.
+ */
+internal fun ProviderProcessPolicy.acceptsProcess(processName: String): Boolean =
+    packages.any { hostPackage -> accepts(hostPackage, processName) }
+
 /** Routes only by package name (main-process players, possibly with several host packages). */
 class ScopeOnlyProcessPolicy(override val packages: Set<String>) : ProviderProcessPolicy {
     override fun accepts(packageName: String, processName: String): Boolean = packageName in packages
-
-    override fun acceptsProcess(processName: String): Boolean =
-        packages.any { pkg -> processName == pkg || processName.startsWith("$pkg:") }
 
     override fun describe(packageName: String, processName: String): String = "scope-only"
 }
@@ -49,9 +48,6 @@ class ExplicitProcessPolicy(
 ) : ProviderProcessPolicy {
     override fun accepts(packageName: String, processName: String): Boolean =
         packageName in packages && processName in acceptedProcessNames
-
-    override fun acceptsProcess(processName: String): Boolean =
-        packages.isNotEmpty() && processName in acceptedProcessNames
 
     override fun describe(packageName: String, processName: String): String = "explicit"
 }

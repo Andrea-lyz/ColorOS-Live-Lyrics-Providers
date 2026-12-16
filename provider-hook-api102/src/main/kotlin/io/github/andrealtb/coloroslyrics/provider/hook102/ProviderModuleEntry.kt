@@ -21,9 +21,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 1. mark the module active on load and emit MODULE_LOADED to logcat plus the framework log;
  * 2. gate by package and process, then hook Application.attach for a one-time in-process
  *    bootstrap on the first accepted package;
- * 3. detach before any business hook is installed when the process itself is rejected by
- *    [processPolicy], while skipping non-target packages loaded inside an eligible host process
- *    without detaching.
+ * 3. detach before any business hook is installed when the process can host none of the
+ *    [processPolicy] packages, while skipping non-target packages loaded inside an eligible host
+ *    process without detaching.
  *
  * Subclasses must keep a public no-argument constructor and be listed as the only line of the
  * module's META-INF/xposed/java_init.list.
@@ -55,7 +55,8 @@ abstract class ProviderModuleEntry : XposedModule() {
     @Volatile
     internal var loadedProcessName: String = ""
 
-    private val processAccepted = AtomicBoolean(false)
+    /** Set once the first add-on package skipped in a retained process has been logged at INFO. */
+    private val retainedSkipLogged = AtomicBoolean(false)
 
     final override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
         RuntimeModeResolver.notifyXposedHookActive()
@@ -84,21 +85,26 @@ abstract class ProviderModuleEntry : XposedModule() {
         val processName = resolveCurrentProcessName().ifBlank { loadedProcessName }
         if (!processPolicy.accepts(packageName, processName)) {
             val shouldDetach = shouldDetachProcess(processName)
-            StructuredDiagnostics.logInfo(
-                DiagnosticEvent(
-                    component = diagnosticsComponent,
-                    area = "bootstrap",
-                    event = "PROCESS_SKIPPED",
-                    process = processName.ifBlank { packageName },
-                    reason = "policy=${processPolicy.describe(packageName, processName)} package=$packageName detach=$shouldDetach"
-                )
+            val skipped = DiagnosticEvent(
+                component = diagnosticsComponent,
+                area = "bootstrap",
+                event = "PROCESS_SKIPPED",
+                process = processName.ifBlank { packageName },
+                reason = "policy=${processPolicy.describe(packageName, processName)} package=$packageName detach=$shouldDetach"
             )
+            // A retained host process keeps receiving a callback for every add-on package it
+            // loads (OEM plugins, WebView, GMS modules). The first one stays at INFO as evidence
+            // for plugin-before-host ordering; later ones only appear with debug enabled.
+            if (shouldDetach || retainedSkipLogged.compareAndSet(false, true)) {
+                StructuredDiagnostics.logInfo(skipped)
+            } else {
+                StructuredDiagnostics.logDebug(skipped)
+            }
             if (shouldDetach) {
                 detachFromProcess()
             }
             return
         }
-        processAccepted.set(true)
         StructuredDiagnostics.logInfo(
             DiagnosticEvent(
                 component = diagnosticsComponent,
@@ -111,10 +117,12 @@ abstract class ProviderModuleEntry : XposedModule() {
         scheduleBootstrap(param, processName)
     }
 
-    internal fun shouldDetachProcess(processName: String): Boolean =
-        !processAccepted.get() &&
-            processName.isNotBlank() &&
-            !processPolicy.acceptsProcess(processName)
+    /**
+     * Stateless on purpose: the answer depends only on the policy and the process name, so the
+     * order in which host and add-on package callbacks race on different threads cannot change it.
+     */
+    private fun shouldDetachProcess(processName: String): Boolean =
+        processName.isNotBlank() && !processPolicy.acceptsProcess(processName)
 
     /** Overridable test seam for process name resolution in JVM/Robolectric unit tests. */
     internal open fun resolveCurrentProcessName(): String = ProviderProcessNames.currentProcessName()

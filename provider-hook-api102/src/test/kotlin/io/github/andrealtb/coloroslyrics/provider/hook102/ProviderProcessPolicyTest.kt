@@ -21,13 +21,15 @@ class ProviderProcessPolicyTest {
     }
 
     @Test
-    fun scopeOnlyAcceptsProcessMatchesScopedMainAndChildProcessesOnly() {
+    fun scopeOnlyAcceptsProcessMatchesItsProcessAgnosticAccepts() {
         val policy = ScopeOnlyProcessPolicy(setOf("com.salt.music"))
+        // accepts() ignores the process name, so every process of a scoped host stays eligible,
+        // including ones declared with a global android:process name.
+        assertTrue(policy.accepts("com.salt.music", "com.salt.playback"))
         assertTrue(policy.acceptsProcess("com.salt.music"))
         assertTrue(policy.acceptsProcess("com.salt.music:player"))
-        assertFalse(policy.acceptsProcess("com.other.player"))
-        assertFalse(policy.acceptsProcess("com.salt.music.other"))
-        assertFalse(policy.acceptsProcess(""))
+        assertTrue(policy.acceptsProcess("com.salt.playback"))
+        assertFalse(ScopeOnlyProcessPolicy(emptySet()).acceptsProcess("com.salt.music"))
     }
 
     @Test
