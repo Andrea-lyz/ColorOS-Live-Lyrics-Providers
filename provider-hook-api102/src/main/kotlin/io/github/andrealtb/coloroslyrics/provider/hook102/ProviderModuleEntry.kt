@@ -12,6 +12,7 @@ import io.github.andrealtb.coloroslyrics.provider.core.diagnostics.StructuredDia
 import io.github.andrealtb.coloroslyrics.provider.core.mode.RuntimeModeResolver
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Base class for the single libxposed API 102 entry of each v4.1 Provider.
@@ -20,7 +21,9 @@ import io.github.libxposed.api.XposedModuleInterface
  * 1. mark the module active on load and emit MODULE_LOADED to logcat plus the framework log;
  * 2. gate by package and process, then hook Application.attach for a one-time in-process
  *    bootstrap on the first accepted package;
- * 3. detach before any business hook is installed for rejected packages or processes.
+ * 3. detach before any business hook is installed when the process itself is rejected by
+ *    [processPolicy], while skipping non-target packages loaded inside an eligible host process
+ *    without detaching.
  *
  * Subclasses must keep a public no-argument constructor and be listed as the only line of the
  * module's META-INF/xposed/java_init.list.
@@ -49,8 +52,14 @@ abstract class ProviderModuleEntry : XposedModule() {
         )
     }
 
+    @Volatile
+    internal var loadedProcessName: String = ""
+
+    private val processAccepted = AtomicBoolean(false)
+
     final override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
         RuntimeModeResolver.notifyXposedHookActive()
+        loadedProcessName = param.processName
         runCatching {
             io.github.andrealtb.coloroslyrics.provider.runtimediagnostics.ProviderRuntimeDiagnostics.initialize(
                 moduleApplicationInfo.packageName, param.processName,
@@ -72,20 +81,24 @@ abstract class ProviderModuleEntry : XposedModule() {
 
     final override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
         val packageName = param.packageName
-        val processName = ProviderProcessNames.currentProcessName()
+        val processName = resolveCurrentProcessName().ifBlank { loadedProcessName }
         if (!processPolicy.accepts(packageName, processName)) {
+            val shouldDetach = shouldDetachProcess(processName)
             StructuredDiagnostics.logInfo(
                 DiagnosticEvent(
                     component = diagnosticsComponent,
                     area = "bootstrap",
                     event = "PROCESS_SKIPPED",
                     process = processName.ifBlank { packageName },
-                    reason = "policy=${processPolicy.describe(packageName, processName)} package=$packageName"
+                    reason = "policy=${processPolicy.describe(packageName, processName)} package=$packageName detach=$shouldDetach"
                 )
             )
-            runCatching { detach() }
+            if (shouldDetach) {
+                detachFromProcess()
+            }
             return
         }
+        processAccepted.set(true)
         StructuredDiagnostics.logInfo(
             DiagnosticEvent(
                 component = diagnosticsComponent,
@@ -95,6 +108,27 @@ abstract class ProviderModuleEntry : XposedModule() {
                 reason = "policy=${processPolicy.describe(packageName, processName)} package=$packageName"
             )
         )
+        scheduleBootstrap(param, processName)
+    }
+
+    internal fun shouldDetachProcess(processName: String): Boolean =
+        !processAccepted.get() &&
+            processName.isNotBlank() &&
+            !processPolicy.acceptsProcess(processName)
+
+    /** Overridable test seam for process name resolution in JVM/Robolectric unit tests. */
+    internal open fun resolveCurrentProcessName(): String = ProviderProcessNames.currentProcessName()
+
+    /** Overridable test seam so JVM unit tests can verify detach decisions without native LSPosed runtime. */
+    internal open fun detachFromProcess() {
+        runCatching { detach() }
+    }
+
+    /** Overridable test seam so JVM unit tests can observe bootstrap scheduling without native hooking. */
+    internal open fun scheduleBootstrap(
+        param: XposedModuleInterface.PackageReadyParam,
+        processName: String
+    ) {
         bootstrap.schedule(param, processName)
     }
 }
