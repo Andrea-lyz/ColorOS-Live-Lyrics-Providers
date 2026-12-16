@@ -12,6 +12,7 @@ import io.github.andrealtb.coloroslyrics.provider.core.diagnostics.StructuredDia
 import io.github.andrealtb.coloroslyrics.provider.core.mode.RuntimeModeResolver
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Base class for the single libxposed API 102 entry of each v4.1 Provider.
@@ -20,7 +21,9 @@ import io.github.libxposed.api.XposedModuleInterface
  * 1. mark the module active on load and emit MODULE_LOADED to logcat plus the framework log;
  * 2. gate by package and process, then hook Application.attach for a one-time in-process
  *    bootstrap on the first accepted package;
- * 3. detach before any business hook is installed for rejected packages or processes.
+ * 3. detach before any business hook is installed when the process can host none of the
+ *    [processPolicy] packages, while skipping non-target packages loaded inside an eligible host
+ *    process without detaching.
  *
  * Subclasses must keep a public no-argument constructor and be listed as the only line of the
  * module's META-INF/xposed/java_init.list.
@@ -49,8 +52,15 @@ abstract class ProviderModuleEntry : XposedModule() {
         )
     }
 
+    @Volatile
+    internal var loadedProcessName: String = ""
+
+    /** Set once the first add-on package skipped in a retained process has been logged at INFO. */
+    private val retainedSkipLogged = AtomicBoolean(false)
+
     final override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
         RuntimeModeResolver.notifyXposedHookActive()
+        loadedProcessName = param.processName
         runCatching {
             io.github.andrealtb.coloroslyrics.provider.runtimediagnostics.ProviderRuntimeDiagnostics.initialize(
                 moduleApplicationInfo.packageName, param.processName,
@@ -72,18 +82,27 @@ abstract class ProviderModuleEntry : XposedModule() {
 
     final override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
         val packageName = param.packageName
-        val processName = ProviderProcessNames.currentProcessName()
+        val processName = resolveCurrentProcessName().ifBlank { loadedProcessName }
         if (!processPolicy.accepts(packageName, processName)) {
-            StructuredDiagnostics.logInfo(
-                DiagnosticEvent(
-                    component = diagnosticsComponent,
-                    area = "bootstrap",
-                    event = "PROCESS_SKIPPED",
-                    process = processName.ifBlank { packageName },
-                    reason = "policy=${processPolicy.describe(packageName, processName)} package=$packageName"
-                )
+            val shouldDetach = shouldDetachProcess(processName)
+            val skipped = DiagnosticEvent(
+                component = diagnosticsComponent,
+                area = "bootstrap",
+                event = "PROCESS_SKIPPED",
+                process = processName.ifBlank { packageName },
+                reason = "policy=${processPolicy.describe(packageName, processName)} package=$packageName detach=$shouldDetach"
             )
-            runCatching { detach() }
+            // A retained host process keeps receiving a callback for every add-on package it
+            // loads (OEM plugins, WebView, GMS modules). The first one stays at INFO as evidence
+            // for plugin-before-host ordering; later ones only appear with debug enabled.
+            if (shouldDetach || retainedSkipLogged.compareAndSet(false, true)) {
+                StructuredDiagnostics.logInfo(skipped)
+            } else {
+                StructuredDiagnostics.logDebug(skipped)
+            }
+            if (shouldDetach) {
+                detachFromProcess()
+            }
             return
         }
         StructuredDiagnostics.logInfo(
@@ -95,6 +114,29 @@ abstract class ProviderModuleEntry : XposedModule() {
                 reason = "policy=${processPolicy.describe(packageName, processName)} package=$packageName"
             )
         )
+        scheduleBootstrap(param, processName)
+    }
+
+    /**
+     * Stateless on purpose: the answer depends only on the policy and the process name, so the
+     * order in which host and add-on package callbacks race on different threads cannot change it.
+     */
+    private fun shouldDetachProcess(processName: String): Boolean =
+        processName.isNotBlank() && !processPolicy.acceptsProcess(processName)
+
+    /** Overridable test seam for process name resolution in JVM/Robolectric unit tests. */
+    internal open fun resolveCurrentProcessName(): String = ProviderProcessNames.currentProcessName()
+
+    /** Overridable test seam so JVM unit tests can verify detach decisions without native LSPosed runtime. */
+    internal open fun detachFromProcess() {
+        runCatching { detach() }
+    }
+
+    /** Overridable test seam so JVM unit tests can observe bootstrap scheduling without native hooking. */
+    internal open fun scheduleBootstrap(
+        param: XposedModuleInterface.PackageReadyParam,
+        processName: String
+    ) {
         bootstrap.schedule(param, processName)
     }
 }
