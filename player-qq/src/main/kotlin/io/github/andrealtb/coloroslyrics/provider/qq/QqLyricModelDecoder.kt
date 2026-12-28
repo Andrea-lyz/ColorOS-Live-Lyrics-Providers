@@ -115,7 +115,7 @@ object QqLyricModelDecoder {
         val lineDuration = readLongField(sourceLine, "c", 0L)
         if (lineStart < 0L) return null
         val rawWords = readRawWords(sourceLine)
-        val text = firstNonBlank(lineText, joinedWordText(rawWords)).orEmpty()
+        val text = lineText.ifEmpty { clean(joinedWordText(rawWords)) }
         if (text.isBlank()) return null
         val lineEnd = if (lineDuration > 0L) lineStart + lineDuration else {
             rawWords.maxOfOrNull { it.startMillis + it.durationMillis } ?: (lineStart + 3_000L)
@@ -129,10 +129,9 @@ object QqLyricModelDecoder {
         val words = if (!includeWords) {
             emptyList()
         } else {
-            rawWords.mapNotNull { word ->
+            rawWords.map { word ->
                 val begin = axis.toAbsolute(word.startMillis)
                 val duration = word.durationMillis.takeIf { it > 0L } ?: 0L
-                if (word.text.isBlank()) return@mapNotNull null
                 LyricWord(
                     begin = begin,
                     end = begin + duration,
@@ -150,20 +149,27 @@ object QqLyricModelDecoder {
         )
     }
 
+    /**
+     * QRC spells separators inside the words, as a trailing space or as a blank word of its
+     * own. Both stay on the preceding word: dropping them runs Korean and spaced CJK together.
+     */
     private fun readRawWords(sourceLine: Any): List<RawWord> {
         val sourceWords = asIterable(readField(sourceLine, "g")) ?: return emptyList()
-        return sourceWords.mapNotNull { sourceWord ->
+        val words = ArrayList<RawWord>()
+        sourceWords.forEach { sourceWord ->
             val start = readLongField(sourceWord, "a", -1L)
             val duration = readLongField(sourceWord, "b", 0L)
-            val text = clean(
-                firstNonBlank(
-                    readStringField(sourceWord, "e"),
-                    readStringField(sourceWord, "text"),
-                    readStringField(sourceWord, "word")
-                ).orEmpty()
-            )
-            if (start < 0L || text.isBlank()) null else RawWord(start, duration, text)
+            val text = readStringField(sourceWord, "e")
+                .ifEmpty { readStringField(sourceWord, "text") }
+                .ifEmpty { readStringField(sourceWord, "word") }
+            if (text.isBlank()) {
+                val previous = words.lastOrNull() ?: return@forEach
+                words[words.lastIndex] = previous.copy(text = previous.text + text)
+            } else if (start >= 0L) {
+                words += RawWord(start, duration, text)
+            }
         }
+        return words
     }
 
     private fun joinedWordText(words: List<RawWord>): String =
@@ -224,9 +230,6 @@ object QqLyricModelDecoder {
 
     private fun clean(value: String): String =
         value.replace('\r', ' ').replace('\n', ' ').replace(Regex("\\s+"), " ").trim()
-
-    private fun firstNonBlank(vararg values: String?): String? =
-        values.firstOrNull { !it.isNullOrBlank() }
 
     private data class RawWord(
         val startMillis: Long,

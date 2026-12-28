@@ -234,6 +234,33 @@ class QqLyricModelDecoderTest {
     }
 
     @Test
+    fun keepsTheSeparatorsQrcSpellsInsideWords() {
+        val lines = QqLyricModelDecoder.decodePrimary(
+            FakeDocument(
+                CopyOnWriteArrayList(
+                    listOf(
+                        FakeLine(
+                            a = "너와 나 - IU",
+                            b = 1_000L,
+                            c = 2_000L,
+                            g = arrayListOf(
+                                FakeWord(1_000L, 200L, 0, 3, "너와 "),
+                                FakeWord(1_200L, 200L, 3, 4, "나"),
+                                FakeWord(1_400L, 200L, 4, 5, " "),
+                                FakeWord(1_600L, 200L, 5, 7, "- "),
+                                FakeWord(1_800L, 200L, 7, 9, "IU")
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        val words = lines.single().words.orEmpty()
+        assertEquals("너와 나 - IU", words.joinToString("") { it.text.orEmpty() })
+        assertEquals(listOf(1_000L, 1_200L, 1_600L, 1_800L), words.map { it.begin })
+    }
+
+    @Test
     fun convertsRelativeWordOffsetsOnTheWholeLine() {
         val document = FakeDocument(
             CopyOnWriteArrayList(
