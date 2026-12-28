@@ -80,8 +80,8 @@ class NeteaseOfficialLyricHooks(
                         process = processName,
                         generation = publication.generation,
                         session = publication.track.id,
-                        message = "lines=${publication.lines.size} " +
-                            "translated=${publication.lines.count { !it.secondary.isNullOrBlank() }} " +
+                        message = "rows=${publication.document.rows.size} " +
+                            "translated=${publication.document.translatedRowCount} " +
                             "source=${publication.captureOrigin} ${threadNote()}"
                     )
                 }.onFailure { error ->
@@ -154,25 +154,12 @@ class NeteaseOfficialLyricHooks(
                     val existing = result as? String
                     val encoded = NeteaseLyricInfoPayloadEncoder.encode(
                         track = publication.track,
-                        lines = publication.lines,
+                        document = publication.document,
                         trackGeneration = publication.generation,
                         hostPackage = hostPackage,
                         existingLyricInfo = existing,
                         mode = publication.payloadMode
                     )
-                    if (encoded == null) {
-                        NeteaseDiagnostics.info(
-                            area = "publisher",
-                            event = "ENCODER_SKIPPED",
-                            process = processName,
-                            generation = publication.generation,
-                            session = publication.track.id,
-                            reason = "encode-null",
-                            message = "hostChars=${existing?.length ?: 0} " +
-                                "lines=${publication.lines.size} ${threadNote()}"
-                        )
-                        return@runCatching
-                    }
                     result = encoded.value
                     NeteaseDiagnostics.info(
                         area = "publisher",
@@ -183,7 +170,7 @@ class NeteaseOfficialLyricHooks(
                         payloadChars = encoded.value.length,
                         message = "source=encoder rawChars=${encoded.rawLyric.length} " +
                             "translationChars=${encoded.translationLyric.length} " +
-                            "officialLyricRepair=${encoded.repairedOfficialLyric} ${threadNote()}"
+                            "rows=${publication.document.rows.size} ${threadNote()}"
                     )
                 }.onFailure { error ->
                     NeteaseDiagnostics.error(
@@ -300,7 +287,7 @@ class NeteaseOfficialLyricHooks(
                             generation = publication.generation,
                             session = publication.track.id,
                             reason = "post-dispatch-replay",
-                            message = "source=handler-message lines=${publication.lines.size} " +
+                            message = "source=handler-message rows=${publication.document.rows.size} " +
                                 threadNote()
                         )
                     }

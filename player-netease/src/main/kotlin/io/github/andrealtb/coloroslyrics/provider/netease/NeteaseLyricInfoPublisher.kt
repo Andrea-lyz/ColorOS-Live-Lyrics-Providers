@@ -66,7 +66,7 @@ object NeteaseLyricInfoPublisher {
             area = "publisher",
             event = "LYRIC_READY",
             generation = publication.generation,
-            message = "lines=${publication.lines.size} mode=${publication.payloadMode.name} " +
+            message = "rows=${publication.document.rows.size} mode=${publication.payloadMode.name} " +
                 "capture=${publication.captureOrigin}"
         )
     }
@@ -218,7 +218,7 @@ object NeteaseLyricInfoPublisher {
     /**
      * Appends the encoded payload into [metadata] itself. [hostLyricInfo] is the lyricInfo
      * NetEase put on this object after stale clearing, never a payload this hook wrote into it.
-     * Returns null when nothing could be encoded.
+     * Returns null when encoding failed.
      */
     internal fun overlay(
         metadata: MediaMetadata,
@@ -230,7 +230,7 @@ object NeteaseLyricInfoPublisher {
         val encoded = runCatching {
             NeteaseLyricInfoPayloadEncoder.encode(
                 track = publication.track,
-                lines = publication.lines,
+                document = publication.document,
                 trackGeneration = publication.generation,
                 hostPackage = hostPackage,
                 existingLyricInfo = existing,
@@ -251,7 +251,7 @@ object NeteaseLyricInfoPublisher {
                 generation = publication.generation,
                 session = publication.track.id,
                 reason = "encode-null",
-                message = "lines=${publication.lines.size} " +
+                message = "rows=${publication.document.rows.size} " +
                     "source=${publication.payloadMode.source}"
             )
             return null
@@ -285,7 +285,7 @@ object NeteaseLyricInfoPublisher {
             message = "source=${publication.payloadMode.source} " +
                 "capture=${publication.captureOrigin} rawChars=${encoded.rawLyric.length} " +
                 "translationChars=${encoded.translationLyric.length} " +
-                "officialLyricRepair=${encoded.repairedOfficialLyric}"
+                "rows=${publication.document.rows.size}"
         )
         return result
     }

@@ -75,8 +75,8 @@ class NeteaseConstructedLyricSession(
                     return
                 }
                 val snapshot = NeteaseConstructedLyricPolicy.snapshot(request, response)
-                val lines = NeteaseLyricDecoder.decode(snapshot)
-                if (lines.isEmpty()) {
+                val document = NeteaseLyricDecoder.decode(snapshot)
+                if (document == null) {
                     NeteaseDiagnostics.info(
                         area = "lyric",
                         event = "CONSTRUCTED_DECODE_EMPTY",
@@ -94,11 +94,11 @@ class NeteaseConstructedLyricSession(
                     process = processName,
                     generation = request.generation,
                     session = request.track.id,
-                    message = "attempt=$attempt lines=${lines.size} " +
-                        "translated=${lines.count { !it.secondary.isNullOrBlank() }}"
+                    message = "attempt=$attempt rows=${document.rows.size} " +
+                        "translated=${document.translatedRowCount}"
                 )
                 coordinator.emitConstructed(
-                    lines = lines,
+                    document = document,
                     track = request.track,
                     captureOrigin = "eapi"
                 )

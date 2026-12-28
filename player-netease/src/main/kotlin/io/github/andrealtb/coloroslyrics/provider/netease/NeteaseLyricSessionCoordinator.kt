@@ -8,7 +8,6 @@ package io.github.andrealtb.coloroslyrics.provider.netease
 
 import io.github.andrealtb.coloroslyrics.provider.core.model.TrackIdentity
 import io.github.andrealtb.coloroslyrics.provider.core.policy.TrackGenerationPolicy
-import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.RichLyricLine
 
 /** Owns track generation, decoded publications, deduplication, and replay. */
 class NeteaseLyricSessionCoordinator(
@@ -24,8 +23,7 @@ class NeteaseLyricSessionCoordinator(
     @Volatile
     private var currentGeneration = 0L
 
-    private var lastEmittedSignature = ""
-    private var lastLyricReadyGeneration = 0L
+    private var lastEmitted: NeteasePublication? = null
 
     fun captureOfficial(
         snapshot: NeteaseLyricInfoReader.Snapshot,
@@ -61,8 +59,8 @@ class NeteaseLyricSessionCoordinator(
             return null
         }
         bindTrack(track, captureOrigin)
-        val lines = NeteaseLyricDecoder.decode(snapshot)
-        if (lines.isEmpty()) {
+        val document = NeteaseLyricDecoder.decode(snapshot)
+        if (document == null) {
             NeteaseDiagnostics.info(
                 area = "lyric",
                 event = "LYRIC_DECODE_EMPTY",
@@ -71,9 +69,10 @@ class NeteaseLyricSessionCoordinator(
                 session = track.id,
                 message = describeSnapshot(snapshot)
             )
+            return null
         }
         return emitLyrics(
-            lines = lines,
+            document = document,
             track = track,
             captureOrigin = captureOrigin,
             payloadMode = NeteasePayloadMode.OFFICIAL_APPEND
@@ -81,11 +80,11 @@ class NeteaseLyricSessionCoordinator(
     }
 
     fun emitConstructed(
-        lines: List<RichLyricLine>,
+        document: NeteaseLyricDocument,
         track: TrackIdentity,
         captureOrigin: String
     ): NeteasePublication? = emitLyrics(
-        lines = lines,
+        document = document,
         track = track,
         captureOrigin = captureOrigin,
         payloadMode = NeteasePayloadMode.CONSTRUCTED
@@ -100,8 +99,7 @@ class NeteaseLyricSessionCoordinator(
             currentTrack = mergeTrack(currentTrack, track)
             currentGeneration = generation
             if (changed) {
-                lastEmittedSignature = ""
-                lastLyricReadyGeneration = 0L
+                lastEmitted = null
             }
         }
         if (changed) {
@@ -131,19 +129,19 @@ class NeteaseLyricSessionCoordinator(
             threadNote()
 
     private fun emitLyrics(
-        lines: List<RichLyricLine>,
+        document: NeteaseLyricDocument,
         track: TrackIdentity,
         captureOrigin: String,
         payloadMode: NeteasePayloadMode
     ): NeteasePublication? {
-        if (lines.isEmpty() || track.isBlank) {
+        if (track.isBlank) {
             NeteaseDiagnostics.info(
                 area = "lyric",
                 event = "LYRIC_EMIT_SKIPPED",
                 process = processName,
-                reason = if (lines.isEmpty()) "empty-lines" else "blank-track",
+                reason = "blank-track",
                 session = track.id,
-                message = "lines=${lines.size} ${threadNote()}"
+                message = "rows=${document.rows.size} ${threadNote()}"
             )
             return null
         }
@@ -172,10 +170,19 @@ class NeteaseLyricSessionCoordinator(
             )
             return null
         }
-        val signature = buildSignature(track, lines)
+        val publication = NeteasePublication(
+            track,
+            document,
+            snapshot.generation,
+            captureOrigin,
+            payloadMode
+        )
         synchronized(stateLock) {
-            if (lastLyricReadyGeneration == snapshot.generation &&
-                lastEmittedSignature == signature
+            val last = lastEmitted
+            if (last != null &&
+                last.generation == publication.generation &&
+                last.track.id == track.id &&
+                last.document == document
             ) {
                 NeteaseDiagnostics.info(
                     area = "lyric",
@@ -184,26 +191,12 @@ class NeteaseLyricSessionCoordinator(
                     generation = snapshot.generation,
                     session = track.id,
                     reason = captureOrigin,
-                    message = "lines=${lines.size} ${threadNote()}"
+                    message = "rows=${document.rows.size} ${threadNote()}"
                 )
-                return NeteasePublication(
-                    track,
-                    lines,
-                    snapshot.generation,
-                    captureOrigin,
-                    payloadMode
-                )
+                return publication
             }
-            lastLyricReadyGeneration = snapshot.generation
-            lastEmittedSignature = signature
+            lastEmitted = publication
         }
-        val publication = NeteasePublication(
-            track,
-            lines,
-            snapshot.generation,
-            captureOrigin,
-            payloadMode
-        )
         NeteaseLyricInfoPublisher.onLyricReady(publication)
         val replayed = runCatching {
             NeteaseLyricInfoPublisher.replayIfNeeded(hostPackage)
@@ -222,8 +215,8 @@ class NeteaseLyricSessionCoordinator(
             process = processName,
             generation = snapshot.generation,
             session = track.id,
-            message = "source=${payloadMode.source} capture=$captureOrigin lines=${lines.size} " +
-                "translated=${lines.count { !it.secondary.isNullOrBlank() }} replay=$replayed " +
+            message = "source=${payloadMode.source} capture=$captureOrigin rows=${document.rows.size} " +
+                "translated=${document.translatedRowCount} replay=$replayed " +
                 threadNote()
         )
         return publication
@@ -238,19 +231,6 @@ class NeteaseLyricSessionCoordinator(
             album = firstNonBlank(incoming.album, current.album),
             durationMs = if (incoming.durationMs > 0L) incoming.durationMs else current.durationMs
         )
-    }
-
-    private fun buildSignature(track: TrackIdentity, lines: List<RichLyricLine>): String {
-        val first = lines.firstOrNull()
-        val last = lines.lastOrNull()
-        return listOf(
-            track.id.orEmpty(),
-            lines.size.toString(),
-            first?.begin?.toString().orEmpty(),
-            first?.text.orEmpty(),
-            last?.text.orEmpty(),
-            lines.count { !it.secondary.isNullOrBlank() }.toString()
-        ).joinToString("|")
     }
 
     private fun firstNonBlank(vararg values: String?): String? =

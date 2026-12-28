@@ -39,9 +39,10 @@
   不调用 `player.setSong`，也不发送 v4 广播。YRC/LRC 仍由 4.0 `parser-yrc` / `parser-lrc`
   解码和对齐；`romalrc` 明确不进入翻译 lane。
 - 官方 `lyricInfo` 已经有 `lyric` / `songName` / `artist`。`NeteaseLyricInfoPayloadEncoder`
-  以显式 `NeteasePayloadMode.OFFICIAL_APPEND` 就地追加 `rawLyric`、
+  以显式 `NeteasePayloadMode.OFFICIAL_APPEND` 保留 `songName` / `artist`，追加 `rawLyric`、
   `translationLyric`、`album`、`songId`、`sessionGeneration`、
-  `source=netease-official-append`。不要改成 `NativeLyricInfoPublisher` / Bridge envelope，
+  `source=netease-official-append`；`lyric` 自 2026-12-28 起不再沿用宿主值，见
+  “单一歌词文档”一节。不要改成 `NativeLyricInfoPublisher` / Bridge envelope，
   也不要发送 v4 广播或挂载词幕。
 - 9.0.40 没有官方 seedling，编码器从同一 `RichLyricLine` 模型完整生成 `lyric`、
   `rawLyric`、`translationLyric`、歌曲身份和 `sessionGeneration`，并写入
@@ -61,6 +62,7 @@
   overlay 与 replay；同曲 `onTrackChanged` 保留 publication，标题不符的旧模块 payload 先清空。
 - `lrcRomeLyric` / `yrcRomeLyric` 不得进入 `translationLyric`。翻译只来自
   `yrcTranslateLyric`（YRC 头则走 `YrcParser`，否则 LRC）再回退 `lrcTranslateLyric`。
+  主时间轴退回 LRC 时，两个翻译字段的优先顺序对调。
   对齐与 QQ 相同：行起点 + 首词双锚点、邻居间距/2、上限 1500 ms、消费 `//`。
 - 身份：`musicInfo.getFilterMusicId() == lyricInfo.getMusicId()`，否则不追加。
 - `lyricInfo` 原地追加进宿主 metadata，不复制、不重绘封面（4.1 起，见 `docs/4.1/LYRICINFO-APPEND-ONLY.zh-CN.md`）。
@@ -76,14 +78,50 @@
   `lyricprovider/netease-cloud-music` 准入仅为旧版本兼容保留；新模块的三条样本路径都不发送 v4。
 - 4.0 不适配 NPatch。旧 `LyricProvider` 仓库仍留给 3.x 发布。
 
+## 单一歌词文档（2026-12-28）
+
+状态：**本地单测、debug 构建、R8 与离线回放通过；2026-12-29 用户已设备确认修复生效**。
+
+现象：锁屏部分歌词行只占位不显示，例如 `Y.Y.Y.計画!!!!`（1385843361）的全部
+`"Y.Y.Y.!!!!"` 行。
+
+根因：SystemUI 按 `lyric` 列行，Bridge 再按时间和文本把每行接到 `rawLyric`；接不上的行保留
+高度但不绘制。旧实现的 `lyric` 沿用宿主 LRC，`rawLyric` 来自 YRC，而两者是网易云分别制作的
+两份文档：起点可差数秒，分行、错字和屏蔽词也不同。此前的 alias 碰撞、乱序、越界、缺行判断
+只是在猜何时该换掉宿主 `lyric`；换用解码文本后，两条轨又各自序列化，YRC 中只表示停顿的空白
+音节使 `lyric` 成为 `" Y.Y.Y.!!!!"`，仍与逐字轨的 `"Y.Y.Y.!!!!"` 不一致。
+
+现在由 `NeteaseLyricDocument` 统一产出 `lyric`、`rawLyric`、`translationLyric`，官方追加与构造
+路径共用；上述判断全部删除。文档只选一条时间轴（有可见 YRC 用 YRC，否则 LRC），并保证：
+
+- 每行都有可见文本；逐字行文本恒等于各词拼接。空白只有一种写法：前一词尾的单个半角空格。
+  独立空白音节只在两侧都是以空格分词的文字（拉丁、谚文等）时算空格，全角空格始终算空格。
+- 行按时间排列。逐字行至少相隔 10 ms（SystemUI 只保留百分秒）；逐行歌词至少相隔 160 ms
+  （lyrics-core 会把 150 ms 内的两行并成双语行）。同一时间戳的逐行双语保持原样。
+- 词起点严格递增，行尾晚于末词起点，单词行不会丢失逐字属性。
+- 以 `[` 开头的歌词（如 `[Intro]`）前置零宽空格，避免被当作标签。
+
+`lyricInfo` JSON 改用 kotlinx-serialization 读取；原正则不还原 `\uXXXX`，长歌词在 JVM 上会栈溢出。
+
+离线回放：317 首公开歌曲依次经过 Provider 解码/编码与 Bridge 的开头清理、规范化、模型装配和
+逐行绘制判定（未包含设备上的 RecyclerView 与绘制）。
+
+| | 修改前 | 修改后 |
+|---|---:|---:|
+| 有空白行的歌曲 | 24 | 0 |
+| 空白行 | 89 / 16985 | 0 / 16980 |
+| 绑定到 1.5 s 以外的行 | 160 | 0 |
+
+`NATIVE_LYRICINFO_PATCHED` 日志以 `rows=` 取代 `lines=` 与 `officialLyricRepair=`。
+
 ## 运行时数据流
 
 ```text
 平台 metadata → TRACK_BOUND → generation++
         ├─ 官方 9.5.70 / Honor：Handler.dispatchMessage after（what=16）
-        │      ↓ 内部 LyricInfo → YrcParser / LrcParser + 双锚点翻译合并
+        │      ↓ 内部 LyricInfo → YrcParser / LrcParser + 双锚点翻译合并 → NeteaseLyricDocument
         └─ 修改版 9.0.40 :play：MEDIA_ID → eAPI fetch
-               ↓ musicId + generation 复核 → YrcParser / LrcParser + 双锚点翻译合并
+               ↓ musicId + generation 复核 → 同一解码器 → NeteaseLyricDocument
 平台 MediaSession replay / 后续宿主 setMetadata overlay
         ↓ 原地写入官方追加或完整构造的 lyricInfo（不复制 metadata）
         ↓ 标题不符的旧模块 payload（append / constructed）先清除
