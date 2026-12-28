@@ -16,7 +16,6 @@ import io.github.andrealtb.coloroslyrics.provider.core.diagnostics.DiagnosticHas
 import io.github.andrealtb.coloroslyrics.provider.core.policy.TrackGenerationPolicy
 import io.github.andrealtb.coloroslyrics.provider.core.publisher.HostMetadataOverlay
 import io.github.andrealtb.coloroslyrics.provider.hook102.ProviderHookContext
-import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.RichLyricLine
 
 class QqPlayerHooker(private val hookContext: ProviderHookContext) {
     private val hookRuntime = hookContext.runtime
@@ -235,11 +234,10 @@ class QqPlayerHooker(private val hookContext: ProviderHookContext) {
                 }
                 val primary = QqLyricModelDecoder.decodePrimary(models.primary)
                 val translation = QqLyricModelDecoder.decodeTranslation(translationModel)
-                emitLyrics(
-                    QqLyricModelDecoder.mergeTranslation(primary, translation),
-                    currentSnapshot().track ?: track,
-                    "load-bean"
-                )
+                val document = QqLyricDocument.of(
+                    QqLyricModelDecoder.mergeTranslation(primary, translation)
+                ) ?: return@after
+                emitLyrics(document, currentSnapshot().track ?: track, "load-bean")
             }
         }
         QqDiagnostics.info(
@@ -283,13 +281,15 @@ class QqPlayerHooker(private val hookContext: ProviderHookContext) {
                 val cachedTrans = track.id?.let { cachedTranslationBySongId[it] }
                 val primary = QqLyricModelDecoder.decodePrimary(lyric)
                 val translation = QqLyricModelDecoder.decodeTranslation(cachedTrans)
-                val lines = QqLyricModelDecoder.mergeTranslation(primary, translation)
+                val document = QqLyricDocument.of(
+                    QqLyricModelDecoder.mergeTranslation(primary, translation)
+                ) ?: return@after
                 val snapshot = currentSnapshot()
                 val bound = snapshot.track ?: track
-                emitLyrics(lines, bound, "seedling")
+                emitLyrics(document, bound, "seedling")
                 val publication = synchronized(stateLock) {
                     if (snapshot.generation == currentGeneration) {
-                        QqPublication(bound, lines, currentGeneration, "seedling")
+                        QqPublication(bound, document, currentGeneration, "seedling")
                     } else {
                         null
                     }
@@ -298,22 +298,20 @@ class QqPlayerHooker(private val hookContext: ProviderHookContext) {
                     val existing = QqCompatMetadata.readLyricInfo(builder)
                     val encoded = QqOfficialLyricInfoEncoder.encode(
                         track = publication.track,
-                        lines = publication.lines,
+                        document = publication.document,
                         trackGeneration = publication.generation,
                         hostPackage = hostPackage,
                         existingLyricInfo = existing
                     )
-                    if (encoded != null) {
-                        QqCompatMetadata.putLyricInfo(builder, encoded.value)
-                        QqDiagnostics.info(
-                            area = "publisher",
-                            event = "NATIVE_LYRICINFO_PATCHED",
-                            generation = publication.generation,
-                            payloadChars = encoded.value.length,
-                            message = "source=seedling raw=${encoded.rawLyric.isNotBlank()} " +
-                                "translation=${encoded.translationLyric.isNotBlank()}"
-                        )
-                    }
+                    QqCompatMetadata.putLyricInfo(builder, encoded.value)
+                    QqDiagnostics.info(
+                        area = "publisher",
+                        event = "NATIVE_LYRICINFO_PATCHED",
+                        generation = publication.generation,
+                        payloadChars = encoded.value.length,
+                        message = "source=seedling raw=${encoded.rawLyric.isNotBlank()} " +
+                            "translation=${encoded.translationLyric.isNotBlank()}"
+                    )
                 }
             }
         }
@@ -378,11 +376,11 @@ class QqPlayerHooker(private val hookContext: ProviderHookContext) {
     }
 
     private fun emitLyrics(
-        lines: List<RichLyricLine>,
+        document: QqLyricDocument,
         track: TrackIdentity,
         source: String
     ): Boolean {
-        if (lines.isEmpty() || track.isBlank) return false
+        if (track.isBlank) return false
         val snapshot = currentSnapshot()
         if (snapshot.generation <= 0L) return false
         val boundId = snapshot.track?.id
@@ -400,7 +398,7 @@ class QqPlayerHooker(private val hookContext: ProviderHookContext) {
             )
             return false
         }
-        val signature = buildSignature(track, lines)
+        val signature = buildSignature(track, document)
         synchronized(stateLock) {
             if (lastLyricReadyGeneration == snapshot.generation && lastEmittedSignature == signature) {
                 return true
@@ -408,15 +406,15 @@ class QqPlayerHooker(private val hookContext: ProviderHookContext) {
             lastLyricReadyGeneration = snapshot.generation
             lastEmittedSignature = signature
         }
-        val publication = QqPublication(track, lines, snapshot.generation, source)
+        val publication = QqPublication(track, document, snapshot.generation, source)
         QqLyricInfoPublisher.onLyricReady(publication)
         val replayed = QqLyricInfoPublisher.replayIfNeeded(hostPackage)
         QqDiagnostics.info(
             area = "publisher",
             event = if (replayed) "NATIVE_LYRICINFO_PATCHED" else "LYRIC_READY_WAITING_HOST",
             generation = snapshot.generation,
-            message = "source=$source lines=${lines.size} " +
-                "translated=${lines.count { !it.secondary.isNullOrBlank() }} replay=$replayed"
+            message = "source=$source lines=${document.rows.size} " +
+                "translated=${document.translatedRowCount} replay=$replayed"
         )
         return true
     }
@@ -448,16 +446,15 @@ class QqPlayerHooker(private val hookContext: ProviderHookContext) {
         )
     }
 
-    private fun buildSignature(track: TrackIdentity, lines: List<RichLyricLine>): String {
-        val first = lines.firstOrNull()
-        val last = lines.lastOrNull()
+    private fun buildSignature(track: TrackIdentity, document: QqLyricDocument): String {
+        val rows = document.rows
         return listOf(
             track.id.orEmpty(),
-            lines.size.toString(),
-            first?.begin?.toString().orEmpty(),
-            first?.text.orEmpty(),
-            last?.text.orEmpty(),
-            lines.count { !it.secondary.isNullOrBlank() }.toString()
+            rows.size.toString(),
+            rows.first().beginMs.toString(),
+            rows.first().text,
+            rows.last().text,
+            document.translatedRowCount.toString()
         ).joinToString("|")
     }
 

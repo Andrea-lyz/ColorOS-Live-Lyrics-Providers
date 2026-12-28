@@ -58,7 +58,7 @@ object QqLyricInfoPublisher {
             area = "publisher",
             event = "LYRIC_READY",
             generation = publication.generation,
-            message = "lines=${publication.lines.size} source=${publication.source}"
+            message = "lines=${publication.document.rows.size} source=${publication.source}"
         )
         return session
     }
@@ -95,7 +95,7 @@ object QqLyricInfoPublisher {
             val session = lastSession?.get() ?: return false
             val metadata = lastHostMetadata ?: return false
             if (!matchesCurrentTrack(metadata, publication.track, hostPackage)) return false
-            val result = overlay(metadata, publication, hostPackage) ?: return false
+            val result = overlay(metadata, publication, hostPackage)
             if (result == HostMetadataOverlay.Result.UNCHANGED) {
                 replayedGeneration = publication.generation
                 return false
@@ -128,21 +128,20 @@ object QqLyricInfoPublisher {
     /**
      * Appends the encoded payload into [metadata] itself. The official fields are read from
      * the lyricInfo QQ put on this object, never from a payload this hook wrote into it.
-     * Returns null when nothing could be encoded.
      */
     internal fun overlay(
         metadata: MediaMetadata,
         publication: QqPublication,
         hostPackage: String
-    ): HostMetadataOverlay.Result? {
+    ): HostMetadataOverlay.Result {
         val existing = HostMetadataOverlay.hostLyricInfo(metadata)
         val encoded = QqOfficialLyricInfoEncoder.encode(
             track = publication.track,
-            lines = publication.lines,
+            document = publication.document,
             trackGeneration = publication.generation,
             hostPackage = hostPackage,
             existingLyricInfo = existing
-        ) ?: return null
+        )
         val fingerprint = publication.track.id.orEmpty() + ':' +
             publication.generation + ':' + encoded.value.hashCode()
         if (fingerprint == lastPublishedFingerprint &&
