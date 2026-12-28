@@ -189,8 +189,8 @@
       "module": "player-qq",
       "displayName": "QQ",
       "applicationId": "io.github.andrealtb.coloroslyrics.provider.qq",
-      "versionName": "1.2.5",
-      "versionCode": 8,
+      "versionName": "1.2.6",
+      "versionCode": 9,
       "asset": "ColorOS-Live-Lyrics-Provider-QQ-v4.5.4.apk",
       "entryClass": "io.github.andrealtb.coloroslyrics.provider.qq.QqModuleEntry",
       "scopes": [
@@ -214,8 +214,8 @@
       "module": "player-netease",
       "displayName": "NetEase",
       "applicationId": "io.github.andrealtb.coloroslyrics.provider.netease",
-      "versionName": "1.2.4",
-      "versionCode": 7,
+      "versionName": "1.2.5",
+      "versionCode": 8,
       "asset": "ColorOS-Live-Lyrics-Provider-NetEase-v4.5.4.apk",
       "entryClass": "io.github.andrealtb.coloroslyrics.provider.netease.NeteaseModuleEntry",
       "scopes": [
