@@ -76,12 +76,9 @@ class NeteaseLyricInfoPublisherTest {
     private fun samplePublication(id: String, title: String): NeteasePublication =
         NeteasePublication(
             track = TrackIdentity(id = id, title = title, artist = "周杰伦"),
-            lines = listOf(
-                RichLyricLine(
-                    begin = 1000L,
-                    end = 2000L,
-                    duration = 1000L,
-                    text = title
+            document = requireNotNull(
+                NeteaseLyricDocument.of(
+                    listOf(RichLyricLine(begin = 1000L, end = 2000L, text = title))
                 )
             ),
             generation = 1L,

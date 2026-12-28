@@ -12,35 +12,35 @@ import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.RichLyricLine
 import io.github.andrealtb.coloroslyrics.provider.parser.yrc.YrcParser
 import kotlin.math.abs
 
+/**
+ * Turns one NetEase snapshot into the document that is published. Exactly one timeline is
+ * chosen: YRC when it has visible rows, as in NetEase's own player, otherwise LRC. The
+ * translation written for that timeline is preferred over the one written for the other.
+ */
 object NeteaseLyricDecoder {
     private const val MAX_ALIGN_MS = 1_500L
     private val YRC_HEADER = Regex("""\[\s*-?\d+\s*,\s*\d+\s*]""")
 
-    fun decode(snapshot: NeteaseLyricInfoReader.Snapshot): List<RichLyricLine> {
-        val primary = parsePrimary(snapshot.yrc, snapshot.lrc)
-        val translation = parseTranslation(snapshot.yrcTranslate, snapshot.lrcTranslate)
-        return mergeTranslation(primary, translation)
+    /** Returns null when the snapshot has no visible lyric. */
+    fun decode(snapshot: NeteaseLyricInfoReader.Snapshot): NeteaseLyricDocument? {
+        val wordTimed = parseYrc(snapshot.yrc)
+        val lines = if (wordTimed.isNotEmpty()) {
+            mergeTranslation(
+                wordTimed,
+                parseTranslation(snapshot.yrcTranslate, snapshot.lrcTranslate)
+            )
+        } else {
+            mergeTranslation(
+                parseLrc(snapshot.lrc),
+                parseTranslation(snapshot.lrcTranslate, snapshot.yrcTranslate)
+            )
+        }
+        return NeteaseLyricDocument.of(lines)
     }
 
-    fun parsePrimary(yrc: String?, lrc: String?): List<RichLyricLine> {
-        yrc?.takeIf { it.isNotBlank() }?.let { raw ->
-            val parsed = YrcParser.parse(raw)
-            if (parsed.isNotEmpty()) return parsed
-        }
-        return lrcLines(lrc)
-    }
-
-    fun parseTranslation(yrcTranslate: String?, lrcTranslate: String?): List<RichLyricLine> {
-        yrcTranslate?.takeIf { it.isNotBlank() }?.let { raw ->
-            val parsed = if (looksLikeYrc(raw)) {
-                YrcParser.parse(raw).map { it.copy(words = null) }
-            } else {
-                lrcLines(raw)
-            }
-            if (parsed.isNotEmpty()) return parsed
-        }
-        return lrcLines(lrcTranslate)
-    }
+    /** Rows of [preferred], or of [fallback] when [preferred] has no visible row. */
+    fun parseTranslation(preferred: String?, fallback: String?): List<RichLyricLine> =
+        parseTranslationLane(preferred).ifEmpty { parseTranslationLane(fallback) }
 
     fun mergeTranslation(
         primary: List<RichLyricLine>,
@@ -61,20 +61,26 @@ object NeteaseLyricDecoder {
                 return@mapIndexed line
             }
             transIndex += 1
-            if (isUsableTranslation(candidate.text, line.text)) {
-                line.copy(secondary = candidate.text)
-            } else {
-                line
-            }
+            line.copy(secondary = candidate.text)
         }
     }
 
     fun looksLikeYrc(raw: String): Boolean = YRC_HEADER.containsMatchIn(raw)
 
-    private fun lrcLines(raw: String?): List<RichLyricLine> {
-        if (raw.isNullOrBlank()) return emptyList()
-        return LrcParser.parse(raw).lines.map { line -> toRich(line) }
+    private fun parseTranslationLane(raw: String?): List<RichLyricLine> = when {
+        raw.isNullOrBlank() -> emptyList()
+        looksLikeYrc(raw) -> parseYrc(raw).map { it.copy(words = null) }
+        else -> parseLrc(raw)
     }
+
+    private fun parseYrc(raw: String?): List<RichLyricLine> =
+        YrcParser.parse(raw).filter(::isVisible)
+
+    private fun parseLrc(raw: String?): List<RichLyricLine> =
+        LrcParser.parse(raw).lines.map(::toRich).filter(::isVisible)
+
+    private fun isVisible(line: RichLyricLine): Boolean =
+        NeteaseLyricText.clean(line.text).isNotEmpty()
 
     private fun toRich(line: LyricLine): RichLyricLine = RichLyricLine(
         begin = line.begin,
@@ -119,12 +125,5 @@ object NeteaseLyricDecoder {
             ?.div(2)
             ?.coerceAtMost(MAX_ALIGN_MS)
             ?: MAX_ALIGN_MS
-    }
-
-    private fun isUsableTranslation(translation: String?, primary: String?): Boolean {
-        val clean = translation?.replace('\r', ' ')?.replace('\n', ' ')?.trim().orEmpty()
-        return clean.isNotBlank() &&
-            clean != "//" &&
-            clean != primary?.replace('\r', ' ')?.replace('\n', ' ')?.trim().orEmpty()
     }
 }

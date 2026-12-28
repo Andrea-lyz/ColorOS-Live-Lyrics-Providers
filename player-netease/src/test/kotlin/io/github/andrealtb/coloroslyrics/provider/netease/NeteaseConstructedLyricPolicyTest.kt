@@ -58,12 +58,10 @@ class NeteaseConstructedLyricPolicyTest {
                 romalrc = LyricContent(lyric = "[00:01.000]Romanization")
             )
         )
-        val lines = NeteaseLyricDecoder.decode(snapshot)
+        val row = requireNotNull(NeteaseLyricDecoder.decode(snapshot)).rows.single()
         assertEquals("123", snapshot.lyricMusicId)
-        assertEquals(1, lines.size)
-        assertEquals("Line", lines.single().text)
-        assertEquals("Translation", lines.single().secondary)
-        assertFalse(lines.single().secondary.orEmpty().contains("Romanization"))
+        assertEquals("Line", row.text)
+        assertEquals("Translation", row.translation)
     }
 
     @Test
