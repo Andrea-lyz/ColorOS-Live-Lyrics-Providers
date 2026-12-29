@@ -55,10 +55,18 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: gradle/actions/setup-gradle@v3
+      # Tag builds can only read caches written on main; warm-caches.yml writes both of these.
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: wrapper
           cache-read-only: true
+
+      - name: Restore Robolectric android-all
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-android-all-${{ github.sha }}
+          restore-keys: robolectric-android-all-
 
       - name: Decode keystore
         env:

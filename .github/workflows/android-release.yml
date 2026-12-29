@@ -58,11 +58,20 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Setup Gradle with Caching
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: wrapper
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # warm-caches.yml is the only writer: a single-module run here would save a partial
+          # entry that later tag builds could pick up.
+          cache-read-only: true
           cache-disabled: false
+
+      - name: Restore Robolectric android-all
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-android-all-${{ github.sha }}
+          restore-keys: robolectric-android-all-
 
       - name: Decode Keystore
         if: ${{ github.event.inputs.build-type == 'release' || env.BUILD_TYPE == 'release' }}
