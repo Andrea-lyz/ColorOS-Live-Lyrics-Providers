@@ -1,5 +1,7 @@
 package io.github.andrealtb.coloroslyrics.provider.universal.api
 
+import io.github.andrealtb.coloroslyrics.provider.core.model.LyricDocument
+
 data class TrackQuery(
     val title: String,
     val artist: String,
@@ -22,7 +24,29 @@ data class LyricResult(
     val format: String = "",
     /** True when [ttml] was generated from [format] instead of delivered by the source. */
     val ttmlConverted: Boolean = false
-)
+) {
+    companion object {
+        /** A result whose timed lanes all come from [document], so they list the same rows. */
+        fun of(
+            document: LyricDocument,
+            query: TrackQuery,
+            source: String,
+            sourceTrackId: String?,
+            format: String,
+            ttml: String? = null
+        ): LyricResult = LyricResult(
+            title = query.title,
+            artist = query.artist,
+            lyric = document.displayLrc.trimEnd(),
+            rawLyric = document.rawLrc.trimEnd(),
+            translationLyric = document.translationLrc.trimEnd().takeIf { it.isNotEmpty() },
+            source = source,
+            sourceTrackId = sourceTrackId,
+            ttml = ttml,
+            format = format
+        )
+    }
+}
 
 /** Labels of the lyric formats the sources deliver. */
 object LyricFormats {

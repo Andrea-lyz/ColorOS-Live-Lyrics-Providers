@@ -6,11 +6,12 @@
 
 package io.github.andrealtb.coloroslyrics.provider.netease
 
+import io.github.andrealtb.coloroslyrics.provider.core.model.LyricDocument
 import io.github.andrealtb.coloroslyrics.provider.core.model.TrackIdentity
 
 data class NeteasePublication(
     val track: TrackIdentity,
-    val document: NeteaseLyricDocument,
+    val document: LyricDocument,
     val generation: Long,
     val captureOrigin: String,
     val payloadMode: NeteasePayloadMode

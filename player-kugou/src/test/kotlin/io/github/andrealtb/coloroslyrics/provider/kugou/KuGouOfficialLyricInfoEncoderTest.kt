@@ -125,11 +125,12 @@ class KuGouOfficialLyricInfoEncoderTest {
         requireNotNull(encoded)
 
         assertFalse(encoded.plainLyric.contains("[00:00.700]回家的路 - HOYO-MiX"))
-        assertTrue(encoded.plainLyric.contains("[00:00.290]作词 Lyricist：木木 Woods"))
+        // SystemUI keeps centiseconds, so rows 8 ms apart are separated to 10 ms.
+        assertTrue(encoded.plainLyric.contains("[00:00.288]作词 Lyricist：木木 Woods"))
         assertTrue(encoded.plainLyric.contains("[00:00.298]作曲 Composer：尤裴佳"))
         assertTrue(encoded.plainLyric.contains("[00:00.670]当你走上回家的路"))
         assertTrue(
-            encoded.plainLyric.indexOf("[00:00.290]") <
+            encoded.plainLyric.indexOf("[00:00.288]") <
                 encoded.plainLyric.indexOf("[00:00.670]")
         )
     }

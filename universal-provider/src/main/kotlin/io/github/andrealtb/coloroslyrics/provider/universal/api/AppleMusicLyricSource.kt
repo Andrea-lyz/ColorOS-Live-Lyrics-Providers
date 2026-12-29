@@ -324,27 +324,23 @@ class AppleMusicLyricSource(private val client: OkHttpClient) : LyricsSource {
             if (!response.isSuccessful || body.isBlank()) return null
             val original = parseLyricApi(JSONObject(body))
             if (original.isEmpty()) return null
-            val lineLyric = StructuredLyrics.toPlainLrc(original)
-            val raw = StructuredLyrics.toEnhancedLrc(original)
-            UniversalDiagnostics.lyricPayload(
-                source = name,
-                generation = query.generation,
-                lyricChars = lineLyric.length,
-                rawChars = raw.length,
-                hasWordTiming = StructuredLyrics.hasWordTiming(original),
-                hasTranslation = false,
-                converted = StructuredLyrics.hasWordTiming(original)
-            )
-            return LyricResult(
-                title = query.title,
-                artist = query.artist,
-                lyric = lineLyric,
-                rawLyric = raw,
-                translationLyric = null,
+            val result = LyricResult.of(
+                document = StructuredLyrics.document(original, emptyList()) ?: return null,
+                query = query,
                 source = "universal/apple-music",
                 sourceTrackId = trackId,
                 format = if (StructuredLyrics.hasWordTiming(original)) LyricFormats.ENHANCED_LRC else LyricFormats.LRC
             )
+            UniversalDiagnostics.lyricPayload(
+                source = name,
+                generation = query.generation,
+                lyricChars = result.lyric.length,
+                rawChars = result.rawLyric.orEmpty().length,
+                hasWordTiming = StructuredLyrics.hasWordTiming(original),
+                hasTranslation = false,
+                converted = StructuredLyrics.hasWordTiming(original)
+            )
+            return result
         }
     }
 

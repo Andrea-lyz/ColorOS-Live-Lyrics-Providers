@@ -106,7 +106,7 @@ object SpotifyLyricDecoder {
                 begin = span.begin,
                 end = end,
                 duration = (end - span.begin).coerceAtLeast(0L),
-                text = span.text.trim().ifEmpty { span.text }
+                text = span.separatedText
             )
         }
         return words.takeIf { it.isNotEmpty() }

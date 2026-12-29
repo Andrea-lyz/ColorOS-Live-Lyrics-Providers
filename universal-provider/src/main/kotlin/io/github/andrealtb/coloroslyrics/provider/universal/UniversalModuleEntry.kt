@@ -1386,14 +1386,6 @@ class UniversalModuleEntry : XposedModule() {
                     transientFailure = report.transientFailure && !usable
                 )
                 if (outcome == NoLyricPolicy.Outcome.PUBLISH_LYRICS && result != null) {
-                    val plainLyric = UniversalLyricPayloadPolicy.stripWordTiming(result.lyric)
-                    val alignedTranslation = run {
-                        val primary = io.github.andrealtb.coloroslyrics.provider.universal.api.StructuredLyrics.parseLrc(plainLyric)
-                        val trans = io.github.andrealtb.coloroslyrics.provider.universal.api.StructuredLyrics.parseLrc(result.translationLyric)
-                        io.github.andrealtb.coloroslyrics.provider.universal.api.StructuredLyrics.toTranslationLrc(
-                            io.github.andrealtb.coloroslyrics.provider.universal.api.StructuredLyrics.merge(primary, trans)
-                        ).takeIf { it.isNotBlank() }
-                    }
                     // Cache the complete payload; publishing applies the processing switches, so
                     // turning a switch back on does not need a cache clear.
                     val json = JSONObject().apply {
@@ -1405,14 +1397,14 @@ class UniversalModuleEntry : XposedModule() {
                         put("lyricType", 0)
                         put("id", "")
                         put("noLyric", false)
-                        put("lyric", plainLyric)
+                        put("lyric", result.lyric)
                         if (!result.rawLyric.isNullOrBlank()) {
                             put("rawLyric", result.rawLyric)
                         }
                         UniversalLyricPayloadPolicy.putTtmlAndFormat(this, result)
-                        if (!alignedTranslation.isNullOrBlank()) {
-                            put("transLyric", alignedTranslation)
-                            put("translationLyric", alignedTranslation)
+                        if (!result.translationLyric.isNullOrBlank()) {
+                            put("transLyric", result.translationLyric)
+                            put("translationLyric", result.translationLyric)
                             put("translationLanguageTag", java.util.Locale.getDefault().toLanguageTag())
                         }
                         put("provider", "io.github.andrealtb.coloroslyrics.provider.universal")
@@ -1431,7 +1423,7 @@ class UniversalModuleEntry : XposedModule() {
                         source = result.source,
                         lyricChars = result.lyric.length,
                         rawLyricAttached = published.rawAttached,
-                        translationAttached = translationEnabled && !alignedTranslation.isNullOrBlank(),
+                        translationAttached = translationEnabled && !result.translationLyric.isNullOrBlank(),
                         wordTimingEnabled = wordTimingEnabled
                     )
                 } else {

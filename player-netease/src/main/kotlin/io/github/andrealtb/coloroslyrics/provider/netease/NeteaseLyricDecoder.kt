@@ -6,6 +6,8 @@
 
 package io.github.andrealtb.coloroslyrics.provider.netease
 
+import io.github.andrealtb.coloroslyrics.provider.core.model.LyricDocument
+import io.github.andrealtb.coloroslyrics.provider.core.text.LyricText
 import io.github.andrealtb.coloroslyrics.provider.parser.lrc.LrcParser
 import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.LyricLine
 import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.RichLyricLine
@@ -22,7 +24,7 @@ object NeteaseLyricDecoder {
     private val YRC_HEADER = Regex("""\[\s*-?\d+\s*,\s*\d+\s*]""")
 
     /** Returns null when the snapshot has no visible lyric. */
-    fun decode(snapshot: NeteaseLyricInfoReader.Snapshot): NeteaseLyricDocument? {
+    fun decode(snapshot: NeteaseLyricInfoReader.Snapshot): LyricDocument? {
         val wordTimed = parseYrc(snapshot.yrc)
         val lines = if (wordTimed.isNotEmpty()) {
             mergeTranslation(
@@ -35,7 +37,7 @@ object NeteaseLyricDecoder {
                 parseTranslation(snapshot.lrcTranslate, snapshot.yrcTranslate)
             )
         }
-        return NeteaseLyricDocument.of(lines)
+        return LyricDocument.of(lines)
     }
 
     /** Rows of [preferred], or of [fallback] when [preferred] has no visible row. */
@@ -80,7 +82,7 @@ object NeteaseLyricDecoder {
         LrcParser.parse(raw).lines.map(::toRich).filter(::isVisible)
 
     private fun isVisible(line: RichLyricLine): Boolean =
-        NeteaseLyricText.clean(line.text).isNotEmpty()
+        LyricText.clean(line.text).isNotEmpty()
 
     private fun toRich(line: LyricLine): RichLyricLine = RichLyricLine(
         begin = line.begin,

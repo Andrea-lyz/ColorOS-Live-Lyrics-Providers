@@ -4,27 +4,27 @@
  * http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.andrealtb.coloroslyrics.provider.qq
+package io.github.andrealtb.coloroslyrics.provider.core.model
 
+import io.github.andrealtb.coloroslyrics.provider.core.text.LyricText
 import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.LyricWord
 import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.RichLyricLine
 
 /**
- * The single lyric document behind every lane of one QQ payload.
+ * The single lyric document behind every lane of one `lyricInfo` payload.
  *
  * SystemUI lists the rows of `lyric`, and the word renderer joins them to `rawLyric` by row
- * time and text. A row that finds no partner keeps its slot but is drawn blank. QQ builds its
- * own `lyric` from the same `com.lyricengine.base.k`, but `k.z()` formats times with
- * `mm:ss.SS`, which writes 45 ms as `.45`; every row starting in the first 99 ms of a second
- * is then read up to 891 ms late. The lanes therefore never reuse the host text: all of them
- * are rendered from [rows], so a row has the same start and visible text in each lane.
+ * time and text. A row that finds no partner keeps its slot but is drawn blank. Lanes that are
+ * serialized separately, or taken from different host documents, drift apart in time or
+ * spelling, so all lanes are rendered from [rows]; each row has the same start and the same
+ * visible text in each lane.
  *
  * [of] is the only way to build a document and establishes that contract:
  * - every row has visible, canonical text; a word-timed row's text is exactly its joined words;
  * - rows are chronological and far enough apart that no consumer merges two of them;
  * - word starts are strictly increasing and never precede their row.
  */
-class QqLyricDocument private constructor(val rows: List<Row>) {
+class LyricDocument private constructor(val rows: List<Row>) {
 
     data class Word(val beginMs: Long, val text: String)
 
@@ -66,39 +66,70 @@ class QqLyricDocument private constructor(val rows: List<Row>) {
     /** LRC parsers consume every leading `[...]` group, including lyric text such as `[Intro]`. */
     private fun guard(text: String): String = if (text.startsWith('[')) "\u200B$text" else text
 
-    companion object {
-        private const val TRANSLATION_PLACEHOLDER = "//"
+    override fun equals(other: Any?): Boolean = other is LyricDocument && rows == other.rows
 
+    override fun hashCode(): Int = rows.hashCode()
+
+    companion object {
         /** SystemUI keeps centiseconds, so closer rows would share one native timestamp. */
         private const val WORD_TIMED_ROW_SPACING_MS = 10L
 
-        /** Line-timed parsing reads rows up to 150 ms apart as one bilingual row. */
+        /** Line-timed parsers read rows up to 150 ms apart as one bilingual row. */
         private const val LINE_TIMED_ROW_SPACING_MS = 160L
 
-        private val TIME_TAG = Regex("""[\[<][0-9]{1,3}:[0-9]{2}(?:[.:][0-9]{1,3})?[\]>]""")
-
         /** Returns null when [lines] contain no visible text. */
-        fun of(lines: List<RichLyricLine>): QqLyricDocument? =
+        fun of(lines: List<RichLyricLine>): LyricDocument? =
             lines.sortedBy { it.begin }
                 .mapNotNull(::toRow)
                 .takeIf { it.isNotEmpty() }
-                ?.let { QqLyricDocument(separateRows(it)) }
+                ?.let { LyricDocument(separateRows(it)) }
 
         private fun toRow(line: RichLyricLine): Row? {
+            val lineText = LyricText.clean(line.text)
             val source = line.words.orEmpty()
-            val words = toWords(source)
-            val text = if (words.isEmpty()) clean(line.text) else words.joinToString("") { it.text }
+            val words = toWords(withSeparatorsOf(lineText, source))
+            val text = if (words.isEmpty()) lineText else words.joinToString("") { it.text }
             if (text.isEmpty()) return null
+            val beginMs = line.begin.coerceAtLeast(0L)
             return Row(
-                beginMs = line.begin.coerceAtLeast(0L),
+                beginMs = beginMs,
                 endMs = maxOf(line.end, source.lastOrNull()?.end ?: 0L),
                 text = text,
-                words = words,
-                translation = clean(line.secondary).takeIf {
-                    it.isNotEmpty() && it != TRANSLATION_PLACEHOLDER && it != text
-                }
+                words = words.takeIf { isProgressive(it, beginMs) }.orEmpty(),
+                translation = LyricText.usableTranslation(line.secondary, text)
             )
         }
+
+        /** Several words that all start with their row carry no word timing to show. */
+        private fun isProgressive(words: List<Word>, rowBeginMs: Long): Boolean =
+            words.size < 2 || words.last().beginMs > maxOf(words.first().beginMs, rowBeginMs)
+
+        /**
+         * Some hosts time the bare words (`木星も` + `月も`) and keep the separators only in the
+         * line text. The words are used as they are, unless the line text spells the same
+         * characters with more separators; then it says where they go.
+         */
+        private fun withSeparatorsOf(text: String, source: List<LyricWord>): List<LyricWord> {
+            val joined = source.joinToString("") { it.text.orEmpty() }
+            if (text.length <= LyricText.clean(joined).length ||
+                text.filter(::isVisible) != joined.filter(::isVisible)
+            ) {
+                return source
+            }
+            var cursor = 0
+            return source.map { word ->
+                val start = cursor
+                repeat(word.text.orEmpty().count(::isVisible)) {
+                    while (!isVisible(text[cursor])) cursor += 1
+                    cursor += 1
+                }
+                if (cursor > start && cursor < text.length && !isVisible(text[cursor])) cursor += 1
+                word.copy(text = text.substring(start, cursor))
+            }
+        }
+
+        private fun isVisible(character: Char): Boolean =
+            !character.isWhitespace() && !LyricText.isIgnorable(character)
 
         /**
          * Gives each separator one spelling, a trailing space on the preceding word. Adjacent
@@ -109,8 +140,8 @@ class QqLyricDocument private constructor(val rows: List<Row>) {
             val words = ArrayList<Word>(source.size)
             var separated = false
             source.forEach { word ->
-                val raw = word.text.orEmpty().filterNot(::isIgnorable)
-                val text = clean(raw)
+                val raw = word.text.orEmpty().filterNot(LyricText::isIgnorable)
+                val text = LyricText.clean(raw)
                 if (text.isEmpty()) {
                     separated = separated || raw.isNotEmpty()
                     return@forEach
@@ -119,7 +150,7 @@ class QqLyricDocument private constructor(val rows: List<Row>) {
                 val joined = previous != null && !separated && !raw.first().isWhitespace()
                 separated = raw.last().isWhitespace()
                 if (previous != null && joined &&
-                    isAsciiWord(previous.text.last()) && isAsciiWord(text.first())
+                    LyricText.isAsciiWord(previous.text.last()) && LyricText.isAsciiWord(text.first())
                 ) {
                     words[words.lastIndex] = previous.copy(text = previous.text + text)
                     return@forEach
@@ -134,8 +165,9 @@ class QqLyricDocument private constructor(val rows: List<Row>) {
 
         /**
          * Moves the earlier of two crowded rows back, so the row that stays on screen keeps its
-         * own start; rows crowded against zero move forward instead. Equal starts in line-timed
-         * lyrics are the bilingual LRC form and stay one group.
+         * own start. Rows crowded against zero, such as credits over a short intro, share the
+         * time before the first row that can keep its start, or they would delay that row.
+         * Equal starts in line-timed lyrics are the bilingual LRC form and stay one group.
          */
         private fun separateRows(rows: List<Row>): List<Row> {
             val wordTimed = rows.any { it.words.isNotEmpty() }
@@ -146,9 +178,16 @@ class QqLyricDocument private constructor(val rows: List<Row>) {
             for (index in rows.lastIndex downTo 1) {
                 starts[index - 1] = minOf(starts[index - 1], starts[index] - distance(index))
             }
-            starts[0] = starts[0].coerceAtLeast(0L)
-            for (index in 1..rows.lastIndex) {
-                starts[index] = maxOf(starts[index], starts[index - 1] + distance(index))
+            if (starts[0] < 0L) {
+                val anchor = starts.indices.first { starts[it] == rows[it].beginMs }
+                val gaps = (1..anchor).count { distance(it) > 0L }
+                val step = maxOf(WORD_TIMED_ROW_SPACING_MS, rows[anchor].beginMs / gaps)
+                starts[0] = 0L
+                for (index in 1..rows.lastIndex) {
+                    val next = starts[index - 1] + if (distance(index) > 0L) step else 0L
+                    starts[index] = if (index < anchor) next else maxOf(starts[index], next)
+                    if (index >= anchor && starts[index] == rows[index].beginMs) break
+                }
             }
             return rows.mapIndexed { index, row -> anchor(row, starts[index]) }
         }
@@ -166,36 +205,6 @@ class QqLyricDocument private constructor(val rows: List<Row>) {
                 words = words
             )
         }
-
-        /**
-         * Visible text only: no time tags, no zero-width marks, single ASCII spaces, trimmed.
-         * Whitespace is classified per character because `\s` matches U+3000 in Android's ICU
-         * regex engine but not on the JVM.
-         */
-        private fun clean(text: String?): String {
-            if (text.isNullOrEmpty()) return ""
-            val source = if (text.any { it == '[' || it == '<' }) TIME_TAG.replace(text, "") else text
-            return buildString(source.length) {
-                var pendingSpace = false
-                source.forEach { character ->
-                    when {
-                        isIgnorable(character) -> Unit
-                        character.isWhitespace() -> pendingSpace = isNotEmpty()
-                        else -> {
-                            if (pendingSpace) append(' ')
-                            pendingSpace = false
-                            append(character)
-                        }
-                    }
-                }
-            }
-        }
-
-        private fun isIgnorable(character: Char): Boolean =
-            character == '\u200B' || character == '\u2060' || character == '\uFEFF'
-
-        private fun isAsciiWord(character: Char): Boolean =
-            character in 'A'..'Z' || character in 'a'..'z' || character in '0'..'9'
 
         private fun formatTime(ms: Long): String {
             fun pad(value: Long, width: Int) = value.toString().padStart(width, '0')

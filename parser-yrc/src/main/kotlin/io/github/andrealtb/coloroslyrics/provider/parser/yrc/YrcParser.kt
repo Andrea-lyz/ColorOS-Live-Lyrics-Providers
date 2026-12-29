@@ -10,6 +10,11 @@ import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.LyricWord
 import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.RichLyricLine
 import java.util.regex.Pattern
 
+/**
+ * YRC also contains blank syllables. Most merely time a rest (`"` + ` ` + `Y`), so the parser
+ * resolves them: one that separates space-delimited words becomes a trailing space on the
+ * preceding syllable, any other disappears. Every returned word therefore has visible text.
+ */
 object YrcParser {
     private val YRC_LINE_HEADER_REGEX = Pattern.compile("\\[\\s*(-?\\d+)\\s*,\\s*(\\d+)\\s*]")
     private val YRC_SYLLABLE_REGEX = Pattern.compile("\\(\\s*(-?\\d+)\\s*,\\s*(\\d+)\\s*,\\s*\\d+\\s*\\)([^()]*)")
@@ -63,6 +68,7 @@ object YrcParser {
                         )
                     }
                     .sortedBy { it.begin }
+                    .let(::resolveRests)
                 entries.add(
                     RichLyricLine(
                         begin = safeLineBegin,
@@ -77,4 +83,45 @@ object YrcParser {
 
         return entries.sortedBy { it.begin }
     }
+
+    private fun resolveRests(syllables: List<LyricWord>): List<LyricWord> {
+        val words = ArrayList<LyricWord>(syllables.size)
+        var rest = ""
+        syllables.forEach { syllable ->
+            val text = syllable.text.orEmpty()
+            if (text.none(::isVisible)) {
+                rest += text
+                return@forEach
+            }
+            val previous = words.lastOrNull()
+            if (previous != null && separatesWords(rest, previous.text.orEmpty(), text)) {
+                words[words.lastIndex] = previous.copy(text = previous.text.orEmpty() + ' ')
+            }
+            words += syllable
+            rest = ""
+        }
+        return words
+    }
+
+    /** An ideographic space is written on purpose; an ASCII one only counts between words. */
+    private fun separatesWords(rest: String, before: String, after: String): Boolean =
+        rest.any { it.isWhitespace() && it != ' ' } ||
+            rest.any { it == ' ' } &&
+            isSpaceDelimitedWord(before.last(::isVisible)) &&
+            isSpaceDelimitedWord(after.first(::isVisible))
+
+    private fun isVisible(character: Char): Boolean =
+        !character.isWhitespace() &&
+            character != '\u200B' && character != '\u2060' && character != '\uFEFF'
+
+    /** Letters and digits of scripts that separate words with spaces, such as Latin or Hangul. */
+    private fun isSpaceDelimitedWord(character: Char): Boolean =
+        character.isLetterOrDigit() && !isCjk(character)
+
+    private fun isCjk(character: Char): Boolean =
+        character in '\u3000'..'\u31FF' && character !in '\u3130'..'\u318F' ||
+            character in '\u3400'..'\u4DBF' ||
+            character in '\u4E00'..'\u9FFF' ||
+            character in '\uF900'..'\uFAFF' ||
+            character in '\uFF66'..'\uFF9F'
 }

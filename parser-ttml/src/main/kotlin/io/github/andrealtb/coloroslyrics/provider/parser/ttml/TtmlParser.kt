@@ -155,7 +155,7 @@ object TtmlParser {
                         begin = w.startMs,
                         end = w.endMs,
                         duration = (w.endMs - w.startMs).coerceAtLeast(0L),
-                        text = w.text
+                        text = if (w.hasTrailingSpace) w.text + ' ' else w.text
                     )
                 }
                 val endMs = line.endMs

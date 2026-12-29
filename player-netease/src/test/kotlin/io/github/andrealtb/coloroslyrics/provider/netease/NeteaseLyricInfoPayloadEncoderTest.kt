@@ -6,6 +6,7 @@
 
 package io.github.andrealtb.coloroslyrics.provider.netease
 
+import io.github.andrealtb.coloroslyrics.provider.core.model.LyricDocument
 import io.github.andrealtb.coloroslyrics.provider.core.model.TrackIdentity
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -195,14 +196,14 @@ class NeteaseLyricInfoPayloadEncoderTest {
         yrc: String? = null,
         lrcTranslate: String? = null,
         yrcTranslate: String? = null
-    ): NeteaseLyricDocument = requireNotNull(
+    ): LyricDocument = requireNotNull(
         NeteaseLyricDecoder.decode(
             NeteaseLyricInfoReader.Snapshot(TRACK, TRACK.id, lrc, yrc, lrcTranslate, yrcTranslate)
         )
     )
 
     private fun encode(
-        document: NeteaseLyricDocument,
+        document: LyricDocument,
         existing: String? = null,
         generation: Long = 1L,
         mode: NeteasePayloadMode = NeteasePayloadMode.OFFICIAL_APPEND,

@@ -4,7 +4,7 @@
  * http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.andrealtb.coloroslyrics.provider.qq
+package io.github.andrealtb.coloroslyrics.provider.core.model
 
 import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.LyricWord
 import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.RichLyricLine
@@ -13,10 +13,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class QqLyricDocumentTest {
+class LyricDocumentTest {
 
     @Test
-    fun separatorsKeepOneSpellingWhereverQrcPutsThem() {
+    fun separatorsKeepOneSpellingWhereverTheSourcePutsThem() {
         assertEquals("너와 나", text("너와 ", "나"))
         assertEquals("너와 나", text("너와", " ", "나"))
         assertEquals("너와 나", text("너와", " 나"))
@@ -37,6 +37,37 @@ class QqLyricDocumentTest {
         val row = document(wordLine(1_000L, "over", "dramatic ", "and")).rows.single()
         assertEquals(listOf("overdramatic ", "and"), row.words.map { it.text })
         assertEquals(listOf(1_000L, 1_200L), row.words.map { it.beginMs })
+    }
+
+    @Test
+    fun separatorsMissingFromTheWordsComeFromTheLineText() {
+        val row = document(
+            wordLine(1_000L, "木星も", "月も", "まわる").copy(text = "木星も 月も\u3000まわる")
+        ).rows.single()
+        assertEquals("木星も 月も まわる", row.text)
+        assertEquals(listOf("木星も ", "月も ", "まわる"), row.words.map { it.text })
+    }
+
+    @Test
+    fun separatorsMissingFromTheLineTextComeFromTheWords() {
+        val row = document(wordLine(1_000L, "너와 ", "나").copy(text = "너와나")).rows.single()
+        assertEquals("너와 나", row.text)
+    }
+
+    @Test
+    fun wordsThatSpellAnotherTextAreTheRowText() {
+        val row = document(wordLine(1_000L, "Go ", "now").copy(text = "Go! now")).rows.single()
+        assertEquals("Go now", row.text)
+    }
+
+    @Test
+    fun wordsThatAllStartWithTheRowAreNotWordTiming() {
+        val words = listOf("词", "：", "某人").map { LyricWord(0L, 0L, 0L, it) }
+        val row = document(
+            RichLyricLine(begin = 5_000L, end = 6_000L, text = "词：某人", words = words)
+        ).rows.single()
+        assertEquals("词：某人", row.text)
+        assertTrue(row.words.isEmpty())
     }
 
     @Test
@@ -80,6 +111,19 @@ class QqLyricDocumentTest {
     }
 
     @Test
+    fun creditsOverAShortIntroDoNotDelayTheFirstLine() {
+        val rows = document(
+            line(0L, "Title"), line(40L, "Lyrics by"), line(100L, "Music by"),
+            line(210L, "First line"), line(4_000L, "Second line")
+        ).rows
+        assertEquals(listOf(0L, 70L, 140L, 210L, 4_000L), rows.map { it.beginMs })
+        val allAtZero = document(
+            line(0L, "One"), line(5L, "Two"), line(10L, "Three"), line(3_000L, "Four")
+        ).rows
+        assertEquals(listOf(0L, 10L, 20L, 3_000L), allAtZero.map { it.beginMs })
+    }
+
+    @Test
     fun lineTimedRowsAreNotDressedUpAsWordTimed() {
         assertEquals("[00:01.045]Line one\n", document(line(1_045L, "Line one")).rawLrc)
     }
@@ -89,6 +133,7 @@ class QqLyricDocumentTest {
         val document = document(line(1_000L, "[Intro]"), line(5_000L, "Line"))
         assertEquals("[Intro]", document.rows.first().text)
         assertTrue(document.displayLrc.startsWith("[00:01.000]\u200B[Intro]\n"))
+        assertTrue(document.rawLrc.startsWith("[00:01.000]\u200B[Intro]\n"))
     }
 
     @Test
@@ -102,8 +147,8 @@ class QqLyricDocumentTest {
         assertEquals("[00:07.000]三\n", document.translationLrc)
         assertEquals(1, document.translatedRowCount)
         assertEquals(3, document.rows.size)
-        assertNull(QqLyricDocument.of(emptyList()))
-        assertNull(QqLyricDocument.of(listOf(line(0L, " "))))
+        assertNull(LyricDocument.of(emptyList()))
+        assertNull(LyricDocument.of(listOf(line(0L, " "))))
     }
 
     private fun text(vararg words: String): String =
@@ -121,6 +166,6 @@ class QqLyricDocumentTest {
     private fun line(begin: Long, text: String, translation: String? = null): RichLyricLine =
         RichLyricLine(begin = begin, end = begin + 500L, text = text, secondary = translation)
 
-    private fun document(vararg lines: RichLyricLine): QqLyricDocument =
-        requireNotNull(QqLyricDocument.of(lines.toList()))
+    private fun document(vararg lines: RichLyricLine): LyricDocument =
+        requireNotNull(LyricDocument.of(lines.toList()))
 }

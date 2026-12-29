@@ -6,14 +6,18 @@
 
 package io.github.andrealtb.coloroslyrics.provider.kuwo
 
-import io.github.proify.extensions.bridge.LrcTimeFormatter
-import io.github.proify.lyricon.lyric.model.RichLyricLine
+import io.github.andrealtb.coloroslyrics.provider.core.model.LyricDocument
+import io.github.andrealtb.coloroslyrics.provider.core.text.LyricText
+import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.LyricWord
+import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.RichLyricLine
 import io.github.proify.lyricon.lyric.model.Song
+import io.github.proify.lyricon.lyric.model.RichLyricLine as KuWoLyricLine
 
 /**
  * Builds the lyricInfo object that KuWo's own MediaSession publishes to ColorOS SystemUI.
  * The Provider owns this payload; it is deliberately independent from the Bridge's external
- * lyric protocol so a 3.7.3 Bridge can consume it through the normal native media path.
+ * lyric protocol so a 3.7.3 Bridge can consume it through the normal native media path. Every
+ * lyric lane is rendered from one [LyricDocument].
  */
 object KuWoOfficialLyricInfoEncoder {
     const val METADATA_KEY_LYRIC_INFO = "lyricInfo"
@@ -27,8 +31,6 @@ object KuWoOfficialLyricInfoEncoder {
     // provenance, not an external-provider broadcast identity.
     private const val SOURCE = "kuwo-internal"
     private val WHITESPACE_REGEX = Regex("\\s+")
-    private val TIMED_LRC_REGEX =
-        Regex("""[\[<][0-9]{1,3}:[0-9]{2}(?:[.:][0-9]{1,3})?[\]>]""")
 
     data class Encoded(
         val value: String,
@@ -39,15 +41,11 @@ object KuWoOfficialLyricInfoEncoder {
 
     fun encode(song: Song?, trackGeneration: Long): Encoded? {
         if (song == null) return null
-        val lines = song.lyrics.orEmpty()
-            .filter { !it.text.isNullOrBlank() }
-            .sortedBy { it.begin }
-        if (lines.isEmpty()) return null
-
-        val plainLyric = toPlainLrc(song, lines)
-        if (plainLyric.isBlank()) return null
-        val rawLyric = toEnhancedLrc(song, lines)
-        val translationLyric = toTranslationLrc(song, lines)
+        val document = LyricDocument.of(song.lyrics.orEmpty().map(::toRichLine)) ?: return null
+        val header = LyricText.metadataHeader(song.name, song.artist)
+        val plainLyric = header + document.displayLrc
+        val rawLyric = header + document.rawLrc
+        val translationLyric = document.translationLrc
         val fields = mutableListOf(
             jsonStringField("songName", song.name.orEmpty()),
             jsonStringField("artist", song.artist.orEmpty()),
@@ -61,10 +59,10 @@ object KuWoOfficialLyricInfoEncoder {
             jsonStringField("provider", PROVIDER),
             jsonStringField("source", SOURCE),
             jsonStringField("trackKey", TrackKey.key(song.name, song.artist)),
-            "\"sessionGeneration\":" + trackGeneration
+            "\"sessionGeneration\":" + trackGeneration,
+            jsonStringField("rawLyric", rawLyric)
         )
-        if (containsTimedLrc(rawLyric)) fields += jsonStringField("rawLyric", rawLyric)
-        if (containsTimedLrc(translationLyric)) {
+        if (translationLyric.isNotEmpty()) {
             fields += jsonStringField("translationLyric", translationLyric)
         }
         return Encoded(
@@ -75,86 +73,14 @@ object KuWoOfficialLyricInfoEncoder {
         )
     }
 
-    private fun toEnhancedLrc(song: Song, lines: List<RichLyricLine>): String {
-        val builder = StringBuilder()
-        appendMetadata(builder, song)
-        lines.forEach { line ->
-            val words = line.words.orEmpty().filter { !it.text.isNullOrEmpty() }
-            if (words.isEmpty()) {
-                appendTimedLine(builder, line.begin, line.text.orEmpty())
-                return@forEach
-            }
-            builder.append('[').append(LrcTimeFormatter.format(line.begin)).append(']')
-            var previousTime = line.begin
-            var lastWordEnd = line.begin
-            words.forEachIndexed { index, word ->
-                var wordTime = word.begin.coerceAtLeast(line.begin)
-                if (wordTime < previousTime) {
-                    val span = (line.duration.coerceAtLeast(line.end - line.begin))
-                        .coerceIn(360L, 12_000L)
-                    wordTime = line.begin + (span / words.size).coerceAtLeast(80L) * index
-                }
-                builder.append('<')
-                    .append(LrcTimeFormatter.format(wordTime))
-                    .append('>')
-                    .append(cleanInlineSegment(word.text.orEmpty()))
-                previousTime = wordTime
-                lastWordEnd = word.end.coerceAtLeast(wordTime)
-            }
-            val lineEnd = maxOf(line.end, lastWordEnd)
-            if (lineEnd > line.begin) {
-                builder.append('<').append(LrcTimeFormatter.format(lineEnd)).append('>')
-            }
-            builder.append('\n')
-        }
-        return builder.toString()
-    }
-
-    private fun toPlainLrc(song: Song, lines: List<RichLyricLine>): String {
-        val builder = StringBuilder()
-        appendMetadata(builder, song)
-        lines.forEach { line -> appendTimedLine(builder, line.begin, line.text.orEmpty()) }
-        return builder.toString()
-    }
-
-    private fun toTranslationLrc(song: Song, lines: List<RichLyricLine>): String {
-        val builder = StringBuilder()
-        appendMetadata(builder, song)
-        lines.forEach { line ->
-            val translation = line.translation
-            if (!translation.isNullOrBlank() && isUsableTranslation(translation, line.text)) {
-                appendTimedLine(builder, line.begin, translation)
-            }
-        }
-        return builder.toString()
-    }
-
-    private fun appendMetadata(builder: StringBuilder, song: Song) {
-        val title = cleanPlainText(song.name.orEmpty())
-        val artist = cleanPlainText(song.artist.orEmpty())
-        if (title.isNotBlank()) builder.append("[ti:").append(title).append("]\n")
-        if (artist.isNotBlank()) builder.append("[ar:").append(artist).append("]\n")
-    }
-
-    private fun appendTimedLine(builder: StringBuilder, timeMillis: Long, text: String) {
-        val clean = cleanPlainText(text)
-        if (clean.isBlank()) return
-        builder.append('[').append(LrcTimeFormatter.format(timeMillis)).append(']')
-            .append(clean).append('\n')
-    }
-
-    private fun isUsableTranslation(translation: String, primary: String?): Boolean {
-        val clean = cleanPlainText(translation)
-        return clean.isNotBlank() && clean != "//" && clean != cleanPlainText(primary.orEmpty())
-    }
-
-    private fun cleanInlineSegment(text: String): String =
-        text.replace('\r', ' ').replace('\n', ' ')
-
-    private fun cleanPlainText(text: String): String =
-        text.replace('\r', ' ').replace('\n', ' ').replace(WHITESPACE_REGEX, " ").trim()
-
-    private fun containsTimedLrc(value: String): Boolean = TIMED_LRC_REGEX.containsMatchIn(value)
+    private fun toRichLine(line: KuWoLyricLine): RichLyricLine = RichLyricLine(
+        begin = line.begin,
+        end = line.end,
+        duration = line.duration,
+        text = line.text,
+        words = line.words?.map { LyricWord(it.begin, it.end, it.duration, it.text) },
+        secondary = line.translation
+    )
 
     private fun jsonStringField(name: String, value: String): String =
         "\"" + escapeJson(name) + "\":\"" + escapeJson(value) + "\""

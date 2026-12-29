@@ -6,7 +6,9 @@
 
 package io.github.andrealtb.coloroslyrics.provider.netease
 
+import io.github.andrealtb.coloroslyrics.provider.core.model.LyricDocument
 import io.github.andrealtb.coloroslyrics.provider.core.model.TrackIdentity
+import io.github.andrealtb.coloroslyrics.provider.core.text.LyricText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -17,7 +19,7 @@ import kotlinx.serialization.json.put
  * Encodes both native-append and constructed NetEase lyricInfo payloads.
  * The explicit mode owns the JSON source; capture labels cannot change it. Identity fields
  * NetEase wrote itself are preserved. The lyric lanes always come from one
- * [NeteaseLyricDocument]; NetEase's own `lyric` is its LRC document, which does not share a
+ * [LyricDocument]; NetEase's own `lyric` is its LRC document, which does not share a
  * timeline or spelling with YRC and must not be mixed with it.
  * Romaji never enters the translation lane. This is not a Bridge envelope.
  */
@@ -33,14 +35,14 @@ object NeteaseLyricInfoPayloadEncoder {
 
     fun encode(
         track: TrackIdentity,
-        document: NeteaseLyricDocument,
+        document: LyricDocument,
         trackGeneration: Long,
         hostPackage: String,
         existingLyricInfo: String? = null,
         mode: NeteasePayloadMode
     ): Encoded {
         val existing = parseFields(existingLyricInfo)
-        val header = metadataHeader(track)
+        val header = LyricText.metadataHeader(track.title, track.artist)
         val displayLyric = header + document.displayLrc
         val rawLyric = header + document.rawLrc
         val translationLyric = document.translationLrc
@@ -62,13 +64,6 @@ object NeteaseLyricInfoPayloadEncoder {
             rawLyric = rawLyric,
             translationLyric = translationLyric
         )
-    }
-
-    private fun metadataHeader(track: TrackIdentity): String = buildString {
-        val title = NeteaseLyricText.clean(track.title)
-        val artist = NeteaseLyricText.clean(track.artist)
-        if (title.isNotEmpty()) append("[ti:").append(title).append("]\n")
-        if (artist.isNotEmpty()) append("[ar:").append(artist).append("]\n")
     }
 
     fun isOfficialAppend(existing: String?): Boolean =
@@ -119,7 +114,7 @@ object NeteaseLyricInfoPayloadEncoder {
         values.firstOrNull { !it.isNullOrBlank() }.orEmpty()
 
     private fun sameIdentityText(first: String?, second: String?): Boolean {
-        fun normalize(value: String?): String = NeteaseLyricText.clean(value).lowercase()
+        fun normalize(value: String?): String = LyricText.clean(value).lowercase()
         return normalize(first) == normalize(second)
     }
 }

@@ -6,6 +6,7 @@
 
 package io.github.andrealtb.coloroslyrics.provider.netease
 
+import io.github.andrealtb.coloroslyrics.provider.core.model.LyricDocument
 import io.github.andrealtb.coloroslyrics.provider.core.model.TrackIdentity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -98,7 +99,7 @@ class NeteaseLyricDecoderTest {
         yrc: String? = null,
         lrcTranslate: String? = null,
         yrcTranslate: String? = null
-    ): List<NeteaseLyricDocument.Row> = requireNotNull(
+    ): List<LyricDocument.Row> = requireNotNull(
         NeteaseLyricDecoder.decode(snapshot(lrc, yrc, lrcTranslate, yrcTranslate))
     ).rows
 

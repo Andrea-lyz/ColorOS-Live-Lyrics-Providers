@@ -326,30 +326,25 @@ class QQMusicSource(private val client: OkHttpClient) : LyricsSource {
 
         val isChineseSystem = Locale.getDefault().language == "zh"
         val transLines = StructuredLyrics.parseLrc(transText).ifEmpty { StructuredLyrics.parseQrc(transText) }
-        val merged = if (isChineseSystem) StructuredLyrics.merge(original, transLines) else emptyList()
-        val lineLyric = StructuredLyrics.toPlainLrc(original)
-        val raw = StructuredLyrics.toEnhancedLrc(original)
-        val translation = StructuredLyrics.toTranslationLrc(merged).takeIf { it.isNotBlank() }
-        UniversalDiagnostics.lyricPayload(
-            source = name,
-            generation = query.generation,
-            lyricChars = lineLyric.length,
-            rawChars = raw.length,
-            hasWordTiming = StructuredLyrics.hasWordTiming(original),
-            hasTranslation = !translation.isNullOrBlank(),
-            converted = StructuredLyrics.hasWordTiming(original)
-        )
-
-        return LyricResult(
-            title = query.title,
-            artist = query.artist,
-            lyric = lineLyric,
-            rawLyric = raw,
-            translationLyric = translation,
+        val document = StructuredLyrics.document(original, if (isChineseSystem) transLines else emptyList())
+            ?: return null
+        val result = LyricResult.of(
+            document = document,
+            query = query,
             source = "universal/qq",
             sourceTrackId = songMid,
             format = if (qrc.isNotEmpty()) LyricFormats.QRC else LyricFormats.LRC
         )
+        UniversalDiagnostics.lyricPayload(
+            source = name,
+            generation = query.generation,
+            lyricChars = result.lyric.length,
+            rawChars = result.rawLyric.orEmpty().length,
+            hasWordTiming = StructuredLyrics.hasWordTiming(original),
+            hasTranslation = result.translationLyric != null,
+            converted = StructuredLyrics.hasWordTiming(original)
+        )
+        return result
     }
 
     private fun requestLyric(

@@ -60,7 +60,8 @@ object AppleSongMapper {
     /**
      * Apple times Latin syllables as adjacent non-whitespace words. Dropping
      * the whitespace tokens without merging those syllables makes Bridge
-     * insert a display space ("Galway" → "Gal way").
+     * insert a display space ("Galway" → "Gal way"). A dropped whitespace token
+     * stays as a trailing space, or "木星も 月も" would lose its separator.
      */
     private fun karaokeWords(words: List<AppleLyricWordModel>): List<LyricWord> {
         val spans = mutableListOf<LatinSyllableSpanMerger.Span>()
@@ -87,7 +88,7 @@ object AppleSongMapper {
                 begin = span.begin,
                 end = span.end,
                 duration = (span.end - span.begin).coerceAtLeast(0L),
-                text = span.text
+                text = span.separatedText
             )
         }
     }

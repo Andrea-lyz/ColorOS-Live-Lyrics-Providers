@@ -6,6 +6,7 @@
 
 package io.github.andrealtb.coloroslyrics.provider.qq
 
+import io.github.andrealtb.coloroslyrics.provider.core.model.LyricDocument
 import io.github.andrealtb.coloroslyrics.provider.core.model.TrackIdentity
 import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.LyricWord
 import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.RichLyricLine
@@ -154,7 +155,7 @@ class QqOfficialLyricInfoEncoderTest {
         existing: String? = null
     ): QqOfficialLyricInfoEncoder.Encoded = QqOfficialLyricInfoEncoder.encode(
         track = track,
-        document = requireNotNull(QqLyricDocument.of(lines)),
+        document = requireNotNull(LyricDocument.of(lines)),
         trackGeneration = generation,
         hostPackage = QqPlayerConstants.HOST_PACKAGE,
         existingLyricInfo = existing

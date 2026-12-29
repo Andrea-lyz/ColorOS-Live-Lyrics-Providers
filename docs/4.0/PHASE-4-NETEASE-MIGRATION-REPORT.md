@@ -91,11 +91,11 @@
 只是在猜何时该换掉宿主 `lyric`；换用解码文本后，两条轨又各自序列化，YRC 中只表示停顿的空白
 音节使 `lyric` 成为 `" Y.Y.Y.!!!!"`，仍与逐字轨的 `"Y.Y.Y.!!!!"` 不一致。
 
-现在由 `NeteaseLyricDocument` 统一产出 `lyric`、`rawLyric`、`translationLyric`，官方追加与构造
+现在由 `provider-core` 的 `LyricDocument` 统一产出 `lyric`、`rawLyric`、`translationLyric`，官方追加与构造
 路径共用；上述判断全部删除。文档只选一条时间轴（有可见 YRC 用 YRC，否则 LRC），并保证：
 
 - 每行都有可见文本；逐字行文本恒等于各词拼接。空白只有一种写法：前一词尾的单个半角空格。
-  独立空白音节只在两侧都是以空格分词的文字（拉丁、谚文等）时算空格，全角空格始终算空格。
+  YRC 的独立空白音节由 `YrcParser` 处理：只在两侧都是以空格分词的文字（拉丁、谚文等）时算空格，全角空格始终算空格。
 - 行按时间排列。逐字行至少相隔 10 ms（SystemUI 只保留百分秒）；逐行歌词至少相隔 160 ms
   （lyrics-core 会把 150 ms 内的两行并成双语行）。同一时间戳的逐行双语保持原样。
 - 词起点严格递增，行尾晚于末词起点，单词行不会丢失逐字属性。
@@ -119,9 +119,9 @@
 ```text
 平台 metadata → TRACK_BOUND → generation++
         ├─ 官方 9.5.70 / Honor：Handler.dispatchMessage after（what=16）
-        │      ↓ 内部 LyricInfo → YrcParser / LrcParser + 双锚点翻译合并 → NeteaseLyricDocument
+        │      ↓ 内部 LyricInfo → YrcParser / LrcParser + 双锚点翻译合并 → LyricDocument
         └─ 修改版 9.0.40 :play：MEDIA_ID → eAPI fetch
-               ↓ musicId + generation 复核 → 同一解码器 → NeteaseLyricDocument
+               ↓ musicId + generation 复核 → 同一解码器 → LyricDocument
 平台 MediaSession replay / 后续宿主 setMetadata overlay
         ↓ 原地写入官方追加或完整构造的 lyricInfo（不复制 metadata）
         ↓ 标题不符的旧模块 payload（append / constructed）先清除
