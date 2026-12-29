@@ -6,6 +6,7 @@
 
 package io.github.andrealtb.coloroslyrics.provider.qq
 
+import io.github.andrealtb.coloroslyrics.provider.core.model.LyricDocument
 import io.github.andrealtb.coloroslyrics.provider.core.model.TrackIdentity
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -17,7 +18,7 @@ import kotlinx.serialization.json.put
 /**
  * Patches QQ's own lyricInfo JSON. Official `id` / `songId` / `songName` / `artist` /
  * `lyricType` / `noLyric` stay; `lyric`, `rawLyric`, `translationLyric` and `transLyric` all
- * come from one [QqLyricDocument]. Romaji must never enter the translation lane. This is not
+ * come from one [LyricDocument]. Romaji must never enter the translation lane. This is not
  * a Bridge envelope.
  *
  * QQ's JSON writer escapes U+2000..U+20FF (curly quotes, `…`, `―`) as `\uXXXX`, so the host
@@ -35,7 +36,7 @@ object QqOfficialLyricInfoEncoder {
 
     fun encode(
         track: TrackIdentity,
-        document: QqLyricDocument,
+        document: LyricDocument,
         trackGeneration: Long,
         hostPackage: String,
         existingLyricInfo: String? = null

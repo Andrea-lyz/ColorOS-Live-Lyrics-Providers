@@ -17,8 +17,7 @@ class StructuredLyricsTest {
             TimedLine(1050, 1800, listOf(TimedWord(1050, 1800, "你好"))),
             TimedLine(2080, 2700, listOf(TimedWord(2080, 2700, "世界")))
         )
-        val merged = StructuredLyrics.merge(lines, trans)
-        val lrc = StructuredLyrics.toTranslationLrc(merged)
+        val lrc = translationLrc(lines, trans)
         assertTrue(lrc.contains("[00:01.000]你好"))
         assertTrue(lrc.contains("[00:02.000]世界"))
     }
@@ -35,7 +34,7 @@ class StructuredLyricsTest {
             TimedLine(9050, 12000, listOf(TimedWord(9050, 12000, "我这一周过得糟糕透顶"))),
             TimedLine(12080, 16000, listOf(TimedWord(12080, 16000, "整夜自我安慰 佯装也没那么苦")))
         )
-        val lrc = StructuredLyrics.toTranslationLrc(StructuredLyrics.merge(original, trans))
+        val lrc = translationLrc(original, trans)
         assertTrue(lrc.contains("[00:09.000]我这一周过得糟糕透顶"))
         assertTrue(lrc.contains("[00:12.000]整夜自我安慰 佯装也没那么苦"))
         assertTrue(!lrc.contains("[00:00.000]"))
@@ -47,7 +46,7 @@ class StructuredLyricsTest {
         val lines = listOf(
             TimedLine(9000, 12000, listOf(TimedWord(9000, 12000, "I had a bad week")))
         )
-        val raw = StructuredLyrics.toEnhancedLrc(lines)
+        val raw = rawLrc(lines)
         assertEquals("[00:09.000]I had a bad week", raw)
         assertTrue(!WordTimedLyricConverter.hasWordTiming(raw))
         assertTrue(!WordTimedLyricConverter.hasRealWordTiming(raw))
@@ -61,15 +60,14 @@ class StructuredLyricsTest {
                 1800,
                 listOf(
                     TimedWord(1000, 1300, "Hel"),
-                    TimedWord(1300, 1800, "lo")
+                    TimedWord(1300, 1400, "lo "),
+                    TimedWord(1400, 1800, "you")
                 )
             )
         )
-        val raw = StructuredLyrics.toEnhancedLrc(lines)
-        assertTrue(raw.startsWith("[00:01.000]"))
-        assertTrue(raw.contains("<00:01.000>Hel"))
-        assertTrue(raw.contains("<00:01.300>lo"))
-        assertTrue(raw.contains("<00:01.800>"))
+        val raw = rawLrc(lines)
+        // Syllables of one Latin word are one segment: Bridge puts a space between two of them.
+        assertEquals("[00:01.000]<00:01.000>Hello <00:01.400>you<00:01.800>", raw)
         assertTrue(WordTimedLyricConverter.hasRealWordTiming(raw))
     }
 
@@ -87,7 +85,7 @@ class StructuredLyricsTest {
             TimedLine(8686, 12876, listOf(TimedWord(8686, 12876, "每天我都会更加渴望你"))),
             TimedLine(12876, 17734, listOf(TimedWord(12876, 17734, "在时间中迷失了自己")))
         )
-        val lrc = StructuredLyrics.toTranslationLrc(StructuredLyrics.merge(original, trans))
+        val lrc = translationLrc(original, trans)
         assertTrue(lrc.contains("[00:08.686]你一直在我心中"))
         assertTrue(lrc.contains("[00:12.876]每天我都会更加渴望你"))
         assertTrue(lrc.contains("[00:17.734]在时间中迷失了自己"))
@@ -135,7 +133,7 @@ class StructuredLyricsTest {
             """.trimIndent()
         )
 
-        val lrc = StructuredLyrics.toTranslationLrc(StructuredLyrics.merge(original, trans))
+        val lrc = translationLrc(original, trans)
         assertEquals(
             listOf(
                 "[00:11.000]其实我们心底都清楚",
@@ -175,7 +173,7 @@ class StructuredLyricsTest {
             TimedLine(19050, 21800, listOf(TimedWord(19050, 21800, "第四行")))
         )
 
-        val lrc = StructuredLyrics.toTranslationLrc(StructuredLyrics.merge(original, trans))
+        val lrc = translationLrc(original, trans)
         assertEquals(
             listOf(
                 "[00:10.000]第一行",
@@ -198,7 +196,7 @@ class StructuredLyricsTest {
             TimedLine(14030, 16800, listOf(TimedWord(14030, 16800, "我们的恋情不过是众人眼中的笑谈")))
         )
 
-        val lrc = StructuredLyrics.toTranslationLrc(StructuredLyrics.merge(original, trans))
+        val lrc = translationLrc(original, trans)
         assertEquals(
             listOf(
                 "[00:11.000]其实我们心底都清楚",
@@ -233,7 +231,7 @@ class StructuredLyricsTest {
             TimedLine(14050, 17000, listOf(TimedWord(14050, 17000, "我们的恋情不过是众人眼中的笑谈")))
         )
 
-        val lrc = StructuredLyrics.toTranslationLrc(StructuredLyrics.merge(original, trans))
+        val lrc = translationLrc(original, trans)
         assertEquals(
             listOf(
                 "[00:09.000]其实我们心底都清楚",
@@ -242,4 +240,43 @@ class StructuredLyricsTest {
             lrc
         )
     }
+
+    @Test
+    fun everyLaneListsTheSameRows() {
+        val result = LyricResult.of(
+            document = requireNotNull(
+                StructuredLyrics.document(
+                    listOf(
+                        TimedLine(1000, 1500, listOf(TimedWord(1000, 1200, "너와"), TimedWord(1200, 1500, " 나 "))),
+                        TimedLine(1000, 1500, listOf(TimedWord(1000, 1200, "둘"), TimedWord(1200, 1500, "이"))),
+                        TimedLine(3000, 4000, listOf(TimedWord(3000, 4000, "[Outro]")))
+                    ),
+                    listOf(TimedLine(3000, 4000, listOf(TimedWord(3000, 4000, "尾声"))))
+                )
+            ),
+            query = TrackQuery("T", "A"),
+            source = "universal/qq",
+            sourceTrackId = null,
+            format = LyricFormats.QRC
+        )
+        assertEquals(
+            listOf("[00:00.990]너와 나", "[00:01.000]둘이", "[00:03.000]\u200B[Outro]"),
+            result.lyric.lines()
+        )
+        assertEquals(
+            listOf(
+                "[00:00.990]<00:01.000>너와 <00:01.200>나<00:01.500>",
+                "[00:01.000]<00:01.000>둘<00:01.200>이<00:01.500>",
+                "[00:03.000]<00:03.000>[Outro]<00:04.000>"
+            ),
+            result.rawLyric?.lines()
+        )
+        assertEquals("[00:03.000]尾声", result.translationLyric)
+    }
+
+    private fun translationLrc(original: List<TimedLine>, translation: List<TimedLine>): String =
+        requireNotNull(StructuredLyrics.document(original, translation)).translationLrc.trimEnd()
+
+    private fun rawLrc(lines: List<TimedLine>): String =
+        requireNotNull(StructuredLyrics.document(lines, emptyList())).rawLrc.trimEnd()
 }

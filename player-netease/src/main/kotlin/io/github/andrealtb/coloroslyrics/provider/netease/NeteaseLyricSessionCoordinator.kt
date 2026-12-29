@@ -6,6 +6,7 @@
 
 package io.github.andrealtb.coloroslyrics.provider.netease
 
+import io.github.andrealtb.coloroslyrics.provider.core.model.LyricDocument
 import io.github.andrealtb.coloroslyrics.provider.core.model.TrackIdentity
 import io.github.andrealtb.coloroslyrics.provider.core.policy.TrackGenerationPolicy
 
@@ -80,7 +81,7 @@ class NeteaseLyricSessionCoordinator(
     }
 
     fun emitConstructed(
-        document: NeteaseLyricDocument,
+        document: LyricDocument,
         track: TrackIdentity,
         captureOrigin: String
     ): NeteasePublication? = emitLyrics(
@@ -129,7 +130,7 @@ class NeteaseLyricSessionCoordinator(
             threadNote()
 
     private fun emitLyrics(
-        document: NeteaseLyricDocument,
+        document: LyricDocument,
         track: TrackIdentity,
         captureOrigin: String,
         payloadMode: NeteasePayloadMode

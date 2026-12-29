@@ -38,6 +38,23 @@ class KuWoLrcxParserTest {
     }
 
     @Test
+    fun wordsKeepTheirSeparators() {
+        val line = KuWoLrcxParser.parse("[00:01.00]<0,100>너와 <100,200>나 <200,300>hello").single()
+        assertEquals("너와 나 hello", line.text)
+        assertEquals(listOf("너와 ", "나 ", "hello"), line.words?.map { it.text })
+    }
+
+    @Test
+    fun aRowWithSeveralTimeTagsPlaysAtEachOfThem() {
+        val lines = KuWoLrcxParser.parse(
+            "[00:01.00][00:09.00]<0,100>副<100,200>歌\n[00:05.00]<0,100>主<100,200>歌"
+        )
+        assertEquals(listOf(1_000L, 5_000L, 9_000L), lines.map { it.begin })
+        assertEquals(listOf("副歌", "主歌", "副歌"), lines.map { it.text })
+        assertEquals(listOf(9_000L, 9_100L), lines.last().words?.map { it.begin })
+    }
+
+    @Test
     fun handlesMultipleTimedLinesSorted() {
         val raw = """
             [00:10.00]<0,50>第

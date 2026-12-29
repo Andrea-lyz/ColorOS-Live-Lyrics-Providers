@@ -18,7 +18,11 @@ object LatinSyllableSpanMerger {
         val begin: Long,
         val end: Long,
         val hasTrailingSpace: Boolean
-    )
+    ) {
+        /** The visible text with its separator, which a timed word has to keep. */
+        val separatedText: String
+            get() = if (hasTrailingSpace) text.trim() + ' ' else text.trim()
+    }
 
     fun merge(spans: List<Span>): List<Span> {
         if (spans.size < 2) return spans

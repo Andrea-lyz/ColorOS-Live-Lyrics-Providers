@@ -71,7 +71,7 @@ class AppleSongMapperTest {
     }
 
     @Test
-    fun whitespaceWordsAreDroppedFromKaraokeLane() {
+    fun whitespaceWordsBecomeTrailingSpacesInTheKaraokeLane() {
         val line = AppleLyricLineModel(
             begin = 0,
             end = 800,
@@ -83,7 +83,7 @@ class AppleSongMapperTest {
             )
         )
         val mapped = AppleSongMapper.toRichLines(AppleSongModel("1", lyrics = listOf(line)))
-        assertEquals(listOf("Hello", "world"), mapped[0].words?.map { it.text })
+        assertEquals(listOf("Hello ", "world"), mapped[0].words?.map { it.text })
     }
 
     @Test
@@ -100,7 +100,7 @@ class AppleSongMapperTest {
             )
         )
         val mapped = AppleSongMapper.toRichLines(AppleSongModel("1", lyrics = listOf(line)))
-        assertEquals(listOf("Galway", "Girl"), mapped[0].words?.map { it.text })
+        assertEquals(listOf("Galway ", "Girl"), mapped[0].words?.map { it.text })
         assertEquals("Galway Girl", mapped[0].text)
 
         val leadingSpaceOnNextWord = AppleLyricLineModel(
@@ -115,6 +115,6 @@ class AppleSongMapperTest {
         val kept = AppleSongMapper.toRichLines(
             AppleSongModel("1", lyrics = listOf(leadingSpaceOnNextWord))
         )
-        assertEquals(listOf("Hello", "world"), kept[0].words?.map { it.text })
+        assertEquals(listOf("Hello ", "world"), kept[0].words?.map { it.text })
     }
 }

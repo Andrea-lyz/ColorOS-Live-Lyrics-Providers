@@ -211,32 +211,27 @@ class KugouSource(private val client: OkHttpClient) : LyricsSource {
             return null
         }
         val translation = if (Locale.getDefault().language == "zh") {
-            val lines = translationLines(text, document.language)
-            StructuredLyrics.toTranslationLrc(StructuredLyrics.merge(original, lines)).takeIf { it.isNotBlank() }
+            translationLines(text, document.language)
         } else {
-            null
+            emptyList()
         }
-        val lineLyric = StructuredLyrics.toPlainLrc(original)
-        val raw = StructuredLyrics.toEnhancedLrc(original)
-        UniversalDiagnostics.lyricPayload(
-            source = name,
-            generation = query.generation,
-            lyricChars = lineLyric.length,
-            rawChars = raw.length,
-            hasWordTiming = StructuredLyrics.hasWordTiming(original),
-            hasTranslation = !translation.isNullOrBlank(),
-            converted = StructuredLyrics.hasWordTiming(original)
-        )
-        return LyricResult(
-            title = query.title,
-            artist = query.artist,
-            lyric = lineLyric,
-            rawLyric = raw,
-            translationLyric = translation,
+        val result = LyricResult.of(
+            document = StructuredLyrics.document(original, translation) ?: return null,
+            query = query,
             source = "universal/kugou",
             sourceTrackId = song.hash,
             format = if (StructuredLyrics.hasWordTiming(original)) LyricFormats.KRC else LyricFormats.LRC
         )
+        UniversalDiagnostics.lyricPayload(
+            source = name,
+            generation = query.generation,
+            lyricChars = result.lyric.length,
+            rawChars = result.rawLyric.orEmpty().length,
+            hasWordTiming = StructuredLyrics.hasWordTiming(original),
+            hasTranslation = result.translationLyric != null,
+            converted = StructuredLyrics.hasWordTiming(original)
+        )
+        return result
     }
 
     /**

@@ -57,9 +57,9 @@ internal object UniversalLyricPayloadPolicy {
         val published = when {
             !rawLyric -> ""
             wordTiming && hadWordTiming -> raw
-            hasLineTiming(raw) -> stripWordTiming(raw)
-            // Payloads cached without rawLyric still feed the Bridge line model.
+            // The rows SystemUI lists, so Bridge finds a line for each of them.
             hasLineTiming(plain) -> plain
+            hasLineTiming(raw) -> stripWordTiming(raw)
             else -> ""
         }
         if (published.isNotBlank()) json.put("rawLyric", published) else json.remove("rawLyric")

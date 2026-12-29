@@ -53,11 +53,11 @@ SystemUI 按 `lyric` 列行，Bridge 再按时间和文本把每行接到 `rawLy
   写成 `\uXXXX`，原正则读取时只去掉反斜杠，`“星の…”` 变成 `u201c星の…u201d`。
 - 空格：解码器逐词去空白，`rawLyric` 的 `너와 나` 变成 `너와나`，约 25% 的行与 `lyric` 不同文。
 
-现在由 `QqLyricDocument` 统一产出 `lyric`、`rawLyric`、`translationLyric` / `transLyric`，不再
+现在由 `provider-core` 的 `LyricDocument` 统一产出 `lyric`、`rawLyric`、`translationLyric` / `transLyric`，不再
 读取宿主 `lyric`，并保证：
 
 - 每行都有可见文本；逐字行文本恒等于各词拼接。词间空格只有一种写法：前一词尾的单个半角空格。
-  QRC 的空白词就是空格，这与 YRC 用空白音节表示停顿不同，所以没有与网易云共用规则。
+  QRC 的空白词就是空格，YRC 用空白音节表示停顿，其差异在 `YrcParser` 内消化。
 - 行按时间排列。逐字行至少相隔 10 ms，逐行歌词至少相隔 160 ms；同一时间戳的逐行双语保持原样。
 - 词起点严格递增且不早于行起点，行尾晚于末词起点；以 `[` 开头的歌词前置零宽空格。
 
@@ -89,7 +89,7 @@ TRACK_BOUND (SongInfo.H2 / 平台 metadata)
 RemoteLyricController#onLoadSuc
         ↓ LyricLoadBean.c() 原文 k + h() 翻译 k
 MediaSessionUpdateController#h afterHook
-        ↓ QqLyricDocument → 修补 lyricInfo JSON（lyric / rawLyric / translationLyric / transLyric）
+        ↓ LyricDocument → 修补 lyricInfo JSON（lyric / rawLyric / translationLyric / transLyric）
 平台 MediaSession#setMetadata
         ↓ 原地追加；歌词晚到时每代最多 replay 一次（重发宿主同一对象）
 NATIVE_LYRICINFO_PATCHED

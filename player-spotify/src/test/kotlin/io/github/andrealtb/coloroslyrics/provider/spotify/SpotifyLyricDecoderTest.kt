@@ -85,7 +85,7 @@ class SpotifyLyricDecoderTest {
         val words = publication.lines[0].words
         assertNotNull(words)
         assertEquals(2, words.size)
-        assertEquals("Galway", words[0].text)
+        assertEquals("Galway ", words[0].text)
         assertEquals("Girl", words[1].text)
     }
 

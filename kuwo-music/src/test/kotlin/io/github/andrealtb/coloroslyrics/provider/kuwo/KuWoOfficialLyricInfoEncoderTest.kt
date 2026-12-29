@@ -46,4 +46,18 @@ class KuWoOfficialLyricInfoEncoderTest {
         assertTrue(encoded.value.contains("\"sessionGeneration\":7"))
         assertEquals("Song", encoded.plainLyric.substringAfter("[ti:").substringBefore("]"))
     }
+
+    @Test
+    fun everyLaneListsTheSameRowsWithTheSameText() {
+        val lines = KuWoLrcxParser.parse(
+            "[00:01.00]<0,100>너와 <100,200>나\n[00:05.00]<0,100>I'm <100,200>here"
+        ).map { it.copy(translation = "译文") }
+        val encoded = requireNotNull(
+            KuWoOfficialLyricInfoEncoder.encode(Song(id = "1", name = "S", artist = "A", lyrics = lines), 1L)
+        )
+        val header = "[ti:S]\n[ar:A]\n"
+        assertEquals("$header[00:01.000]너와 나\n[00:05.000]I'm here\n", encoded.plainLyric)
+        assertEquals(encoded.plainLyric, encoded.rawLyric.replace(Regex("<[0-9:.]+>"), ""))
+        assertEquals("[00:01.000]译文\n[00:05.000]译文\n", encoded.translationLyric)
+    }
 }

@@ -170,7 +170,13 @@ RichLyricLine(
 - 每条翻译只消费一次并只对齐一条主句；
 - 罗马音、注音、音译绝不进入 `secondary`；
 - 宿主把一个拉丁词拆成无空格音节时，先合并显示词；
-- 逐行源保持逐行，不伪造卡拉 OK 时间。
+- 逐行源保持逐行，不伪造卡拉 OK 时间；
+- 词间空格保留在前一词词尾，解码器不得逐词去空白。
+
+`lyric`、`rawLyric`、`translationLyric` 必须由同一个 `LyricDocument`（`provider-core`）渲染，不得
+各自序列化，也不得沿用宿主 `lyric`。SystemUI 按 `lyric` 列行，Bridge 按时间和文本接到 `rawLyric`；
+两者不一致的行会占位但不显示。行距、词时间递增、空格写法和 `[` 开头歌词的处理都在该类中完成。
+`NativeLyricInfoPublisher` 已使用它；自带编码器的播放器也从 `LyricDocument.of` 开始。
 
 ## 7. 事务式编码与发布
 

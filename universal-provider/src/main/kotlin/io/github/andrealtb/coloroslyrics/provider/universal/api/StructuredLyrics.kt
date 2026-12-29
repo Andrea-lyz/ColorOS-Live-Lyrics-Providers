@@ -1,5 +1,9 @@
 package io.github.andrealtb.coloroslyrics.provider.universal.api
 
+import io.github.andrealtb.coloroslyrics.provider.core.model.LyricDocument
+import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.LyricWord
+import io.github.andrealtb.coloroslyrics.provider.parser.lrc.model.RichLyricLine
+
 internal data class TimedWord(val startMs: Long, val endMs: Long, val text: String)
 internal data class TimedLine(val startMs: Long, val endMs: Long, val words: List<TimedWord>) {
     val text: String get() = words.joinToString("") { it.text }
@@ -314,30 +318,25 @@ internal object StructuredLyrics {
         """^(词曲|词|曲|编曲|制作人?|合声|和声|监制|出品人?|出品方|发行方?|统筹|策划|企划|宣传|编程|吉他|贝斯|鼓|钢琴|键盘|弦乐|合成器|录音室?|混音室?|母带室?|人声|主唱|演唱|原唱|翻唱|翻译|中文翻译|歌词翻译|翻译校对|译文|译者|译词|校对|润色|时间轴|版权|op|sp|lyricist|composer|arranger|producer|co-producer|executive producer|vocal producer|mixing|mastering|recording|engineer|vocals|background vocals|backing vocals|translation|translator)\s*:"""
     )
 
-    fun toPlainLrc(lines: List<TimedLine>): String =
-        lines.filter { it.text.isNotBlank() }
-            .joinToString("\n") { "[" + WordTimedLyricConverter.formatMs(it.startMs) + "]" + it.text }
-
-    fun toEnhancedLrc(lines: List<TimedLine>): String {
-        return lines.joinToString("\n") { line ->
-            buildString {
-                append("[").append(WordTimedLyricConverter.formatMs(line.startMs)).append("]")
-                if (line.words.size > 1) {
-                    line.words.forEach { word ->
-                        append("<").append(WordTimedLyricConverter.formatMs(word.startMs)).append(">")
-                        append(word.text)
-                    }
-                    append("<").append(WordTimedLyricConverter.formatMs(line.endMs)).append(">")
-                } else {
-                    append(line.text)
-                }
+    /**
+     * The document every lane is rendered from. Each row carries the [translation] row aligned
+     * with it. Null when [original] has no visible text.
+     */
+    fun document(original: List<TimedLine>, translation: List<TimedLine>): LyricDocument? {
+        // A line-timed source holds each line as one word, which is no word timing.
+        val wordTimed = hasWordTiming(original)
+        return LyricDocument.of(
+            merge(original, translation).map { (line, translated) ->
+                RichLyricLine(
+                    begin = line.startMs,
+                    end = line.endMs,
+                    text = line.text,
+                    words = line.words.takeIf { wordTimed }?.map { LyricWord(it.startMs, it.endMs, text = it.text) },
+                    secondary = translated
+                )
             }
-        }
+        )
     }
-
-    fun toTranslationLrc(merged: List<Pair<TimedLine, String>>): String =
-        merged.filter { it.second.isNotBlank() && it.second != "//" && it.second != it.first.text.trim() }
-            .joinToString("\n") { "[" + WordTimedLyricConverter.formatMs(it.first.startMs) + "]" + it.second }
 
     fun hasWordTiming(lines: List<TimedLine>): Boolean = lines.any { it.words.size > 1 }
 

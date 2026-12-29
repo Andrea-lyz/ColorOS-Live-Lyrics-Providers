@@ -67,7 +67,7 @@ class AppleMusicLyricSourceTest {
             piece("gonna", false, 1300, 1800),
             piece("off", false, 1800, 2400)
         )
-        val lrc = StructuredLyrics.toEnhancedLrc(listOf(line))
+        val lrc = StructuredLyrics.document(listOf(line), emptyList())?.rawLrc?.trimEnd()
         val stamp = WordTimedLyricConverter::formatMs
         assertEquals(
             "[${stamp(1000)}]<${stamp(1000)}>I'm <${stamp(1300)}>gonna <${stamp(1800)}>off<${stamp(9000)}>",

@@ -1,5 +1,6 @@
 package io.github.andrealtb.coloroslyrics.provider.universal.api
 
+import io.github.andrealtb.coloroslyrics.provider.core.model.LyricDocument
 import io.github.andrealtb.coloroslyrics.provider.core.publisher.TtmlPayloadNormalizer
 import io.github.andrealtb.coloroslyrics.provider.parser.ttml.TtmlParser
 import org.w3c.dom.Element
@@ -35,17 +36,20 @@ internal object TtmlLyrics {
     ): LyricResult? {
         if (!TtmlPayloadNormalizer.looksLikeTtml(document)) return null
         val parsed = TtmlParser.parse(document) ?: return null
-        if (parsed.lines.isEmpty() || parsed.plainLrc.isBlank()) return null
-        return LyricResult(
-            title = query.title,
-            artist = query.artist,
-            lyric = parsed.plainLrc,
-            rawLyric = parsed.enhancedLrc,
-            translationLyric = translationLrc(document!!, Locale.getDefault()),
+        val translation = StructuredLyrics.parseLrc(translationLrc(document!!, Locale.getDefault()))
+        val timed = parsed.lines.map { TimedLine(it.begin, it.end, listOf(TimedWord(it.begin, it.end, it.text.orEmpty()))) }
+        val lyric = LyricDocument.of(
+            StructuredLyrics.merge(timed, translation).mapIndexed { index, (_, translated) ->
+                parsed.lines[index].copy(secondary = translated)
+            }
+        ) ?: return null
+        return LyricResult.of(
+            document = lyric,
+            query = query,
             source = source,
             sourceTrackId = sourceTrackId,
-            ttml = lane(document),
-            format = LyricFormats.TTML
+            format = LyricFormats.TTML,
+            ttml = lane(document)
         )
     }
 
@@ -81,6 +85,8 @@ internal object TtmlLyrics {
             for (j in 0 until spans.length) {
                 val span = spans.item(j) as? Element ?: continue
                 if (attribute(span, "role") != "x-translation") continue
+                // Inside x-bg it translates the background vocal, not the line.
+                if ((span.parentNode as? Element)?.let { attribute(it, "role") } == "x-bg") continue
                 val lang = attribute(span, "lang")
                 if (lang.isNotEmpty() && !sameLanguage(lang, locale)) continue
                 val text = span.textContent.orEmpty().trim()

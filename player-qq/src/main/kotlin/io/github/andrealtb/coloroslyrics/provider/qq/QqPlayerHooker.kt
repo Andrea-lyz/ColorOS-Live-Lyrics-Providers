@@ -10,9 +10,10 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import io.github.andrealtb.coloroslyrics.provider.core.config.ProviderDebugConfig
 import io.github.andrealtb.coloroslyrics.provider.core.config.ProviderId
-import io.github.andrealtb.coloroslyrics.provider.core.mode.RuntimeModeResolver
-import io.github.andrealtb.coloroslyrics.provider.core.model.TrackIdentity
 import io.github.andrealtb.coloroslyrics.provider.core.diagnostics.DiagnosticHasher
+import io.github.andrealtb.coloroslyrics.provider.core.mode.RuntimeModeResolver
+import io.github.andrealtb.coloroslyrics.provider.core.model.LyricDocument
+import io.github.andrealtb.coloroslyrics.provider.core.model.TrackIdentity
 import io.github.andrealtb.coloroslyrics.provider.core.policy.TrackGenerationPolicy
 import io.github.andrealtb.coloroslyrics.provider.core.publisher.HostMetadataOverlay
 import io.github.andrealtb.coloroslyrics.provider.hook102.ProviderHookContext
@@ -234,7 +235,7 @@ class QqPlayerHooker(private val hookContext: ProviderHookContext) {
                 }
                 val primary = QqLyricModelDecoder.decodePrimary(models.primary)
                 val translation = QqLyricModelDecoder.decodeTranslation(translationModel)
-                val document = QqLyricDocument.of(
+                val document = LyricDocument.of(
                     QqLyricModelDecoder.mergeTranslation(primary, translation)
                 ) ?: return@after
                 emitLyrics(document, currentSnapshot().track ?: track, "load-bean")
@@ -281,7 +282,7 @@ class QqPlayerHooker(private val hookContext: ProviderHookContext) {
                 val cachedTrans = track.id?.let { cachedTranslationBySongId[it] }
                 val primary = QqLyricModelDecoder.decodePrimary(lyric)
                 val translation = QqLyricModelDecoder.decodeTranslation(cachedTrans)
-                val document = QqLyricDocument.of(
+                val document = LyricDocument.of(
                     QqLyricModelDecoder.mergeTranslation(primary, translation)
                 ) ?: return@after
                 val snapshot = currentSnapshot()
@@ -376,7 +377,7 @@ class QqPlayerHooker(private val hookContext: ProviderHookContext) {
     }
 
     private fun emitLyrics(
-        document: QqLyricDocument,
+        document: LyricDocument,
         track: TrackIdentity,
         source: String
     ): Boolean {
@@ -446,7 +447,7 @@ class QqPlayerHooker(private val hookContext: ProviderHookContext) {
         )
     }
 
-    private fun buildSignature(track: TrackIdentity, document: QqLyricDocument): String {
+    private fun buildSignature(track: TrackIdentity, document: LyricDocument): String {
         val rows = document.rows
         return listOf(
             track.id.orEmpty(),

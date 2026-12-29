@@ -67,6 +67,7 @@ class TtmlLyricsTest {
     fun `inline translation spans are read and stripped from the lane`() {
         val amll = """<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>""" +
             """<p begin="00:01.000" end="00:02.000" ttm:agent="v1"><span begin="00:01.000" end="00:02.000">Hi</span>""" +
+            """<span ttm:role="x-bg"><span begin="00:01.500" end="00:02.000">(hey)</span><span ttm:role="x-translation" xml:lang="zh-CN">嘿</span></span>""" +
             """<span ttm:role="x-translation" xml:lang="zh-CN">你好</span><span ttm:role="x-roman">hai</span></p>""" +
             """</div></body></tt>"""
 

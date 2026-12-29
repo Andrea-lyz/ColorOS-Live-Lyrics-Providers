@@ -206,30 +206,25 @@ class NetEaseSource(private val client: OkHttpClient) : LyricsSource {
         val isChineseSystem = Locale.getDefault().language == "zh"
         val tlyric = lyricJson.optJSONObject("tlyric")?.optString("lyric").orEmpty()
         val transLines = StructuredLyrics.parseLrc(tlyric)
-        val merged = if (isChineseSystem) StructuredLyrics.merge(original, transLines) else emptyList()
-        val lineLyric = StructuredLyrics.toPlainLrc(original)
-        val raw = StructuredLyrics.toEnhancedLrc(original)
-        val translation = StructuredLyrics.toTranslationLrc(merged).takeIf { it.isNotBlank() }
-        UniversalDiagnostics.lyricPayload(
-            source = name,
-            generation = query.generation,
-            lyricChars = lineLyric.length,
-            rawChars = raw.length,
-            hasWordTiming = StructuredLyrics.hasWordTiming(original),
-            hasTranslation = !translation.isNullOrBlank(),
-            converted = StructuredLyrics.hasWordTiming(original)
-        )
-
-        return LyricResult(
-            title = query.title,
-            artist = query.artist,
-            lyric = lineLyric,
-            rawLyric = raw,
-            translationLyric = translation,
+        val document = StructuredLyrics.document(original, if (isChineseSystem) transLines else emptyList())
+            ?: return null
+        val result = LyricResult.of(
+            document = document,
+            query = query,
             source = "universal/netease",
             sourceTrackId = songId.toString(),
             format = if (StructuredLyrics.hasWordTiming(original) && yrc.isNotBlank()) LyricFormats.YRC else LyricFormats.LRC
         )
+        UniversalDiagnostics.lyricPayload(
+            source = name,
+            generation = query.generation,
+            lyricChars = result.lyric.length,
+            rawChars = result.rawLyric.orEmpty().length,
+            hasWordTiming = StructuredLyrics.hasWordTiming(original),
+            hasTranslation = result.translationLyric != null,
+            converted = StructuredLyrics.hasWordTiming(original)
+        )
+        return result
     }
 
     override fun searchCandidates(query: String): List<SearchCandidate> {
@@ -258,10 +253,6 @@ class NetEaseSource(private val client: OkHttpClient) : LyricsSource {
             }
             list
         }.getOrDefault(emptyList())
-    }
-
-    private fun convertYrcToEnhancedLrc(value: String): String? {
-        return StructuredLyrics.toEnhancedLrc(parseNeteaseOriginal(value, "")).takeIf { it.isNotBlank() }
     }
 
     private fun parseNeteaseOriginal(yrc: String, lrc: String): List<TimedLine> {

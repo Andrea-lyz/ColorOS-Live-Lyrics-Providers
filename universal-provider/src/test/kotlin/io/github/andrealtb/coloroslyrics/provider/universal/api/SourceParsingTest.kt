@@ -61,7 +61,7 @@ class SourceParsingTest {
                 {"type":1,"lyricContent":[["第一行"],[""],["第三行"]]}]}""".toByteArray()
         )
         val krc = "[language:$language]\n" +
-            "[1000,1000]<0,500,0>Hel<500,500,0>lo\n" +
+            "[1000,1000]<0,300,0>Hel<300,200,0>lo <500,500,0>you\n" +
             "[2500,500]\n" +
             "[3000,1000]<0,1000,0>World\n"
         val previous = Locale.getDefault()
@@ -69,7 +69,7 @@ class SourceParsingTest {
         try {
             val song = KugouSource.Song("1", "h", "T", "A", "", 4000L, "")
             val result = assertNotNull(KugouSource(OkHttpClient()).toResult(krc, TrackQuery("T", "A"), song))
-            assertEquals("[00:01.000]Hello\n[00:03.000]World", result.lyric)
+            assertEquals("[00:01.000]Hello you\n[00:03.000]World", result.lyric)
             assertTrue(WordTimedLyricConverter.hasRealWordTiming(result.rawLyric.orEmpty()))
             assertEquals("[00:01.000]第一行\n[00:03.000]第三行", result.translationLyric)
         } finally {

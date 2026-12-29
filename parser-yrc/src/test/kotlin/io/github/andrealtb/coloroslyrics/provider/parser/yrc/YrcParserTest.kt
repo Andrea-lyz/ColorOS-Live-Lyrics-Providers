@@ -43,4 +43,28 @@ class YrcParserTest {
         assertEquals(0L, word.begin)
         assertEquals(30L, word.end)
     }
+
+    @Test
+    fun blankSyllablesThatOnlyTimeARestAreNotText() {
+        assertEquals("\"Y.Y.Y.!!!!\"", text("[0,900](0,100,0)\"(100,100,0) (200,100,0)Y.Y.Y.(300,100,0)!!!!\""))
+        assertEquals("Go！（Go！）", text("[0,900](0,100,0)Go(100,30,0) (130,30,0)！（(200,100,0)Go(300,30,0) (330,30,0)！）"))
+        assertEquals("ここへ", text("[0,900](0,100,0)こ(100,100,0)こ(200,40,0) (240,100,0)へ(340,100,0) "))
+    }
+
+    @Test
+    fun blankSyllablesBetweenSpaceDelimitedWordsAreSpaces() {
+        assertEquals("make you", text("[0,900](0,100,0)make(100,50,0) (150,100,0)you"))
+        assertEquals("알아 하루", text("[0,900](0,100,0)알아(100,50,0) (150,100,0)하루"))
+        assertEquals("가득 thirsty", text("[0,900](0,100,0)가득(100,50,0) (150,100,0)thirsty "))
+        assertEquals("あぁ あぁ", text("[0,900](0,100,0)あぁ(100,100,0)\u3000(200,100,0)あぁ"))
+    }
+
+    /** Blank syllables leave no word of their own behind; a separator ends the word before it. */
+    private fun text(yrc: String): String {
+        val line = YrcParser.parse(yrc).single()
+        val words = line.words.orEmpty().map { it.text.orEmpty() }
+        assertTrue(words.none { it.isBlank() })
+        assertEquals(words.joinToString(""), line.text)
+        return line.text.orEmpty().trim()
+    }
 }

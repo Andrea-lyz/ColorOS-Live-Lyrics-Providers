@@ -39,30 +39,35 @@ object KuWoLrcxParser {
         raw.lineSequence().forEach { rawLine ->
             val trimmed = rawLine.trim()
             if (trimmed.isEmpty() || !trimmed.startsWith("[")) return@forEach
+            // 重复句会把多个时间写在同一行：[mm:ss.xx][mm:ss.xx]歌词，每个时间各唱一次。
             val timeMatcher = LINE_TIME_PATTERN.matcher(trimmed)
-            if (!timeMatcher.find() || timeMatcher.start() != 0) return@forEach
-
-            val begin = toMillis(
-                timeMatcher.group(1),
-                timeMatcher.group(2),
-                timeMatcher.group(3)
-            )
-            val body = trimmed.substring(timeMatcher.end()).trim()
-            if (body.isEmpty()) return@forEach
-
-            val words = parseWords(body, kuwoScale, begin)
-            val text = WORD_PATTERN.matcher(body).replaceAll("").trim()
-            if (text.isEmpty() && words.isEmpty()) return@forEach
-            val end = words.maxOfOrNull { it.end } ?: (begin + 1_000L)
-            lines.add(
-                RichLyricLine(
-                    begin = begin,
-                    end = end,
-                    duration = (end - begin).coerceAtLeast(0L),
-                    text = text,
-                    words = words
+            val begins = mutableListOf<Long>()
+            var bodyStart = 0
+            while (timeMatcher.find() && timeMatcher.start() == bodyStart) {
+                begins += toMillis(
+                    timeMatcher.group(1),
+                    timeMatcher.group(2),
+                    timeMatcher.group(3)
                 )
-            )
+                bodyStart = timeMatcher.end()
+            }
+            val body = trimmed.substring(bodyStart).trim()
+            val text = WORD_PATTERN.matcher(body).replaceAll("").trim()
+            if (text.isEmpty()) return@forEach
+
+            begins.forEach { begin ->
+                val words = parseWords(body, kuwoScale, begin)
+                val end = words.maxOfOrNull { it.end } ?: (begin + 1_000L)
+                lines.add(
+                    RichLyricLine(
+                        begin = begin,
+                        end = end,
+                        duration = (end - begin).coerceAtLeast(0L),
+                        text = text,
+                        words = words
+                    )
+                )
+            }
         }
         return clampLineEnds(attachTranslations(lines))
     }
@@ -214,7 +219,7 @@ object KuWoLrcxParser {
             val end = (lineBegin + endOffset).coerceAtLeast(begin)
             val textStart = tag.end
             val nextStart = if (index + 1 < tags.size) tags[index + 1].start else body.length
-            val wordText = body.substring(textStart, nextStart).trim()
+            val wordText = body.substring(textStart, nextStart)
             if (wordText.isEmpty()) return@forEachIndexed
             words.add(
                 LyricWord(
